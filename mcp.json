@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "github-bridge": {
+      "command": "uv",
+      "args": ["run", "--directory", "C:/PATH/TO/github_bridge_mcp", "github-bridge-mcp"],
+      "env": {
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}",
+        "GITHUB_DEFAULT_REPO": "owner/repository"
+      }
+    }
+  }
+}
