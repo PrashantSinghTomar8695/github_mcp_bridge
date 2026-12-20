@@ -2,151 +2,269 @@
 
 <p>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/FastMCP-13%20Tools-22D3EE?style=for-the-badge&labelColor=090D16" alt="FastMCP" />
+  <img src="https://img.shields.io/badge/FastMCP-16%20Tools-22D3EE?style=for-the-badge&labelColor=090D16" alt="FastMCP 16 Tools" />
   <img src="https://img.shields.io/badge/FastAPI-Async%20REST-10B981?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/React%2019-Telemetry%20Console-61DAFB?style=for-the-badge&logo=react&logoColor=090D16" alt="React 19" />
   <img src="https://img.shields.io/badge/Playwright-Chromium-6366F1?style=for-the-badge" alt="Playwright" />
 </p>
 
-A local-first **MCP server** and **Telemetry Console web application** (`http://127.0.0.1:8765`) for GitHub profile/README workflows, safe local Git operations, and deterministic Playwright UI screenshots — powered by a shared **Clean / Hexagonal Python core** (`github_bridge/core/`).
+A local-first **Model Context Protocol (MCP) server** and **Telemetry Web Console** (`http://127.0.0.1:8765`) for GitHub profile/README workflows, GitHub repo/PR/CI/release operations, safe local Git workflows, and deterministic Playwright UI screenshots — powered by one shared **Clean / Hexagonal Python core** (`github_bridge/core/`).
 
-## Highlights
+---
 
-- **Shared Clean / Hexagonal Core (`github_bridge/core/`)**: Single source of truth consumed by both the 13-tool FastMCP server (`github-bridge-mcp`) and the async FastAPI web backend (`github-bridge-web`).
-- **Two-Phase Safety Engine**: Every mutating operation (`profile update`, `README write`, `git pull`, `git stage/commit`, `git push`) previews first and issues a single-use, payload-bound `preview_token` before execution with explicit `confirm=true`.
-- **Localhost Defense-in-Depth**: Loopback-only binding (`127.0.0.1`), `Host` allowlisting, `Origin` checks, per-session `X-Bridge-CSRF` protection, `ALLOWED_REPO_ROOTS` path containment, explicit-path Git staging (never implicit `.`), no force push, and `main`/`master` push gates.
-- **Zero-Secret Leakage**: Tokens stay strictly in `.env` or server memory (never sent to the browser), embedded remote URL credentials are redacted, and local SQLite audit logs (`~/.github_bridge/state.db`) sanitize secrets automatically.
+## Features at a Glance
 
-## What it does
+- **16 MCP Tools (`github-bridge-mcp`)** for AI coding agents & IDEs (Antigravity, Cursor, Claude Code/Desktop, VS Code Copilot, Windsurf, Cline, Codex).
+- **6-Workspace Telemetry Web Console (`github-bridge-web`)** with dark/light theme and **`Ctrl+K` Command Palette**:
+  1. **Overview** — Authenticated GitHub identity, rate-limit telemetry, runtime health, and repository permission validator.
+  2. **Profile & README Studio** — Live `Edit | Split | Preview` sanitized Markdown preview, 3 GitHub-safe presets (`Telemetry HUD`, `Cyber-Minimal`, `Monochrome Glass`), interactive **Telemetry HUD SVG Banner Builder**, LLM-free workspace signal scanner (preserving `<!-- BEGIN:NAME -->` blocks), and profile metadata editor.
+  3. **GitHub Ops** — Preview-first Create Repo, Update Description/Topics, Commit Any Repo File, Open PRs, GitHub Actions CI Runs (with failed-job rerun), and Tagged Release Publisher (with commit-seeded draft notes).
+  4. **Safe Git Workbench** — Bounded local repo discovery (`ALLOWED_REPO_ROOTS`) with pinned favorites, explicit-path staging (never implicit `git add .`), pre-commit **secret/private-key/large-file scanner**, inline file & commit diff viewer, branch switcher/creator, remote manager, safe `git stash push/pop`, `ff-only`/`rebase` pull, and non-force push with `main`/`master` gates.
+  5. **Playwright Studio** — Single captures, multi-viewport × color-scheme **Capture Matrix**, and interactive Before/After visual comparison slider.
+  6. **Activity & Audit Log** — Searchable local SQLite trail (`~/.github_bridge/state.db`) with automatic secret redaction.
+- **Settings Drawer** — Safe masked token status, optional `.env` persistence (`chmod 600` on Unix), `ALLOWED_REPO_ROOTS` editor, and a 1-click auto-filled **`mcp.json` copier**.
 
-- Authenticated GitHub identity and repository-access checks.
-- Profile metadata preview/update (`bio`, `name`, `location`, `blog`, `company`).
-- Profile README diff preview and explicit write to `username/username`.
-- Workspace inventory to seed context-aware README synthesis. It does **not** call an LLM; your IDE/chat model can synthesize from the returned signals.
-- Three GitHub-safe README presets: `Cyber-Minimal`, `Telemetry HUD`, `Monochrome Glass`.
-- Git status, local auth/remote inspection, pull, explicit-path stage/commit, non-force push, and bounded local repository discovery (`ALLOWED_REPO_ROOTS`) with pinned favorites.
-- Playwright Chromium screenshots for desktop/tablet/mobile and dark/light modes.
-- Local SQLite Activity & Audit Log (`~/.github_bridge/state.db`), server-enforced two-phase preview tokens, and localhost `Host`/`Origin`/CSRF protection in the web console.
-
-## Web Console Quick Start
-
-Build the React 19 + TypeScript + Tailwind frontend once, then launch the local-first console on `127.0.0.1`:
-
-```powershell
-cd frontend
-npm install
-npm run build
-cd ..
-.venv\Scripts\github-bridge-web.exe --open
-```
-
-For hot-reload frontend development against the local FastAPI backend:
-
-```powershell
-# Terminal 1 (API on 127.0.0.1:8765)
-.venv\Scripts\github-bridge-web.exe --reload
-
-# Terminal 2 (Vite dev server on 127.0.0.1:5173 proxying /api -> 8765)
-cd frontend
-npm run dev
-```
+---
 
 ## Requirements
 
-- Python 3.10+
-- Git
-- A GitHub fine-grained PAT or GitHub App installation token
-- Playwright Chromium browser
+- **Python 3.10+**
+- **Node.js 18+ & npm** *(only required to build the React Web Console once; not needed for MCP-only use)*
+- **Git**
+- **Playwright Chromium** (`python -m playwright install chromium`)
+- **GitHub Fine-Grained Personal Access Token (PAT)**
 
-For profile updates, the token needs permission to edit the authenticated user's profile (fine-grained PAT account permission where supported). For profile README writes, grant **Contents: Read and write** on the `username/username` repository. For repository inspection, grant **Metadata: Read** and repository access. GitHub App installation tokens can access repositories but generally cannot edit a personal user profile.
+### Recommended Fine-Grained PAT Permissions
 
-## Install
+Create a token at **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens**:
 
-### Windows PowerShell
+| Feature | Required Token Permission |
+| :--- | :--- |
+| Repo inspection & validation | Repository: **Metadata (Read-only)** |
+| Profile README & repo file commits | Repository: **Contents (Read and write)** |
+| Branch protection checks & repo topics | Repository: **Administration (Read-only / Read and write)** |
+| Pull Requests (list & create) | Repository: **Pull requests (Read and write)** |
+| GitHub Actions CI runs & reruns | Repository: **Actions (Read and write)** |
+| Profile metadata (`bio`, `name`, `location`, `blog`, `company`) | Account: **Profile (Read and write)** |
+
+> **Never commit `.env` or paste a raw token into `mcp.json`, source code, or logs.**
+
+---
+
+## Installation
+
+### 1. Clone & Install Backend + Playwright
+
+#### Windows (PowerShell)
 
 ```powershell
-py -3.11 -m venv .venv
+git clone https://github.com/PrashantSinghTomar8695/github_mcp_bridge.git
+cd github_mcp_bridge
+
+python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -e .
 python -m playwright install chromium
+
 Copy-Item .env.example .env
-notepad .env
+# Edit .env and set GITHUB_TOKEN, GITHUB_DEFAULT_REPO, ALLOWED_REPO_ROOTS
 ```
 
-### WSL / Linux
+#### macOS / Linux / WSL
 
 ```bash
+git clone https://github.com/PrashantSinghTomar8695/github_mcp_bridge.git
+cd github_mcp_bridge
+
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
 python -m playwright install --with-deps chromium
+
 cp .env.example .env
 chmod 600 .env
-${EDITOR:-nano} .env
+# Edit .env and set GITHUB_TOKEN, GITHUB_DEFAULT_REPO, ALLOWED_REPO_ROOTS
 ```
 
-Set `GITHUB_TOKEN` in `.env` or the MCP process environment. Never put the token in `mcp.json`, source code, tool arguments, or logs. For IDE clients, prefer a secret/environment-variable facility. The sample config uses `${GITHUB_TOKEN}` as a placeholder; confirm your IDE expands environment variables in MCP server `env` values.
+### 2. Build & Launch the Telemetry Web Console
 
-## Configure your IDE
+```bash
+cd frontend
+npm install
+npm run build
+cd ..
+```
 
-Edit `mcp.json`, replacing the directory and repository values. Example for Cursor on Windows:
+Start the local-only console (`127.0.0.1:8765`):
+
+```powershell
+# Windows
+.venv\Scripts\github-bridge-web.exe --open
+
+# macOS / Linux / WSL
+.venv/bin/github-bridge-web --open
+```
+
+> **Tip:** You can also skip editing `.env` manually—launch `github-bridge-web --open`, open **Settings** in the bottom-left sidebar, enter your PAT + `ALLOWED_REPO_ROOTS`, and check **"Also save to local `.env`"**.
+
+---
+
+## Setup with AI Agents & IDEs (MCP)
+
+The easiest way to get an exact, OS-correct config is to open the Web Console **Settings Drawer** and click **Copy JSON** under **IDE MCP Config (`mcp.json`)**.
+
+Alternatively, copy the snippet for your agent/IDE below and replace `/ABS/PATH/TO/github_mcp_bridge` with your clone path (use `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` on macOS/Linux). Keep `GITHUB_TOKEN` in `.env` or your OS environment rather than hardcoding it in JSON.
+
+### Google Antigravity
+
+Add to `~/.gemini/config/mcp_config.json` (global across all projects) or `.agents/mcp_config.json` (per workspace):
 
 ```json
 {
   "mcpServers": {
     "github-bridge": {
-      "command": "C:/PATH/TO/github_bridge_mcp/.venv/Scripts/python.exe",
+      "command": "/ABS/PATH/TO/github_mcp_bridge/.venv/bin/python",
       "args": ["-m", "github_bridge.server"],
       "env": {
         "GITHUB_TOKEN": "${GITHUB_TOKEN}",
-        "GITHUB_DEFAULT_REPO": "owner/repository"
+        "GITHUB_DEFAULT_REPO": "owner/repository",
+        "ALLOWED_REPO_ROOTS": "/ABS/PATH/TO/YOUR/PROJECTS"
       }
     }
   }
 }
 ```
 
-For Cursor using WSL, configure the command to call the distro Python and point at the Linux project path, e.g. `wsl.exe` with args `["--distribution","kali-linux","--","bash","-lc","cd /home/USER/github_bridge_mcp && .venv/bin/python -m github_bridge.server"]`. Pass the token through the WSL environment or a secret manager rather than embedding it in the command string.
+### Cursor
 
-## Tool workflow examples
+Add to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (project). Windows example:
 
-1. `github_auth_status`
-2. `github_validate_repository(repository="owner/repo")`
-3. `generate_futuristic_profile(username="your-login", style="Telemetry HUD", stack=["Python","Linux","Bash","Git"])`
-4. `github_profile_readme_preview(username="your-login", new_content="...")`
-5. Only after reviewing the diff: `github_profile_readme_write(..., dry_run=false, confirm=true)`
+```json
+{
+  "mcpServers": {
+    "github-bridge": {
+      "command": "C:/PATH/TO/github_mcp_bridge/.venv/Scripts/python.exe",
+      "args": ["-m", "github_bridge.server"],
+      "env": {
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}",
+        "GITHUB_DEFAULT_REPO": "owner/repository",
+        "ALLOWED_REPO_ROOTS": "C:/Users/you/projects"
+      }
+    }
+  }
+}
+```
 
-Profile synthesis:
-- Call `profile_context_synthesis(workspace_path=..., username=...)`.
-- Use its file inventory as input to your IDE/chat model to draft accurate project descriptions.
-- Preserve user-maintained sections delimited by `<!-- BEGIN:NAME -->` and `<!-- END:NAME -->`.
-- Preview with `github_profile_readme_preview`, then explicitly write.
+For **Cursor with WSL**, point `command` at `wsl.exe` with args `["--distribution", "Ubuntu", "--", "bash", "-lc", "cd /home/USER/github_mcp_bridge && .venv/bin/python -m github_bridge.server"]`.
 
-Git workflow:
-- `git_status` → `git_stage_and_commit(paths=[...], dry_run=true)` → repeat with `dry_run=false, confirm=true` → `git_push(dry_run=true)` → repeat with `dry_run=false, confirm=true`.
-- `git_pull` defaults to preview. Use `strategy="ff-only"` (default) or `"rebase"`.
-- Pushes never use `--force` or `--force-with-lease`. `main`/`master` requires `allow_main_push=true` plus `confirm=true`. GitHub branch-protection visibility depends on token permissions.
+### Claude Code CLI
 
-Screenshot workflow:
-- Start your dev server locally, then call `render_ui_screenshot(url="http://127.0.0.1:5173", viewport="desktop", color_scheme="dark")`.
-- `selector` captures one element; otherwise `full_page` controls the page capture.
-- The tool returns a base64 PNG and saves the image to `output_path`.
+```bash
+claude mcp add github-bridge \
+  -e GITHUB_DEFAULT_REPO=owner/repository \
+  -e ALLOWED_REPO_ROOTS=/ABS/PATH/TO/YOUR/PROJECTS \
+  -- /ABS/PATH/TO/github_mcp_bridge/.venv/bin/python -m github_bridge.server
+```
 
-## Safety model and limitations
+### Claude Desktop
 
-- All GitHub writes and Git mutations are preview-first and require `dry_run=false` plus `confirm=true`.
-- Profile changes are public. README writes use the GitHub Contents API and create a commit on the selected/default branch.
-- Git push protection is best-effort: GitHub may return 404/403 if the token cannot inspect branch protection. Repository rulesets may add further constraints. The actual push remains subject to GitHub enforcement.
-- No force-push tool exists. Stage/commit requires explicit paths; it does not stage `.` automatically.
-- `git_auth_status` reports remotes and whether a credential helper is configured; it does not reveal credentials or prove that they work.
-- `github_auth_status` never returns the token. GitHub does not expose a complete, reliable list of fine-grained token permissions for every token type; actual endpoint access is the practical test.
-- `profile_context_synthesis` inventories selected project metadata and README excerpts, not every source file. It does not infer accomplishments or claim project functionality.
-- The screenshot tool accepts HTTP(S) URLs. For local development, bind your server to loopback. Avoid exposing an untrusted browser endpoint to the public internet.
-- Restrict local Git paths with `ALLOWED_REPO_ROOTS` when using this server with an agent.
+Add the same `mcpServers` block above into:
+- **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
+- **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
+
+### VS Code (GitHub Copilot MCP)
+
+Add to `.vscode/mcp.json` (or user `mcp.json`):
+
+```json
+{
+  "servers": {
+    "github-bridge": {
+      "type": "stdio",
+      "command": "/ABS/PATH/TO/github_mcp_bridge/.venv/bin/python",
+      "args": ["-m", "github_bridge.server"],
+      "env": {
+        "GITHUB_TOKEN": "${env:GITHUB_TOKEN}",
+        "GITHUB_DEFAULT_REPO": "owner/repository",
+        "ALLOWED_REPO_ROOTS": "/ABS/PATH/TO/YOUR/PROJECTS"
+      }
+    }
+  }
+}
+```
+
+### Windsurf / Cline / Codex / Generic stdio MCP Clients
+
+Use the exact same `stdio` server entry:
+- **Command:** `/ABS/PATH/TO/github_mcp_bridge/.venv/bin/python` *(or `.venv/Scripts/python.exe` on Windows)*
+- **Args:** `["-m", "github_bridge.server"]`
+- **Env:** `GITHUB_TOKEN`, `GITHUB_DEFAULT_REPO`, `ALLOWED_REPO_ROOTS`
+
+*(You can also run via `uv` — see [mcp.json](mcp.json) for a ready-made `uv run` template.)*
+
+---
+
+## Available MCP Tools (16)
+
+| Category | Tools |
+| :--- | :--- |
+| **GitHub Auth & Repos** | `github_auth_status`, `github_validate_repository`, `github_create_repository`, `github_update_repository_metadata`, `github_write_repository_file` |
+| **Profile & README** | `github_update_profile`, `github_profile_readme_preview`, `github_profile_readme_write`, `profile_context_synthesis`, `generate_futuristic_profile` |
+| **Safe Local Git** | `git_status`, `git_auth_status`, `git_pull`, `git_stage_and_commit`, `git_push` |
+| **UI Screenshots** | `render_ui_screenshot` |
+
+### Example Agent Prompts
+
+Once connected in your IDE or AI agent, try prompts like:
+- *"Check my GitHub auth status and validate `owner/repo`."*
+- *"Scan my local workspace with `profile_context_synthesis`, draft a `Telemetry HUD` profile README preserving `<!-- BEGIN:ABOUT -->` blocks, and show me the diff before writing."*
+- *"Show `git_status` for my repo, preview a commit of only `README.md` and `src/app.py`, and wait for my confirmation."*
+- *"Capture desktop dark and mobile light screenshots of `http://127.0.0.1:5173`."*
+
+---
+
+## Safety Model & Guardrails
+
+- **Two-Phase Preview & Confirmation:** Every mutating MCP tool defaults to `dry_run=True, confirm=False`. Every mutating Web API endpoint requires a preview call that issues a single-use, 5-minute TTL `preview_token` before `execute` with `confirm=true`.
+- **TOCTOU Protection on GitHub File Writes:** README and repository file commits pass the exact `base_sha` captured during preview so concurrent remote edits are never silently overwritten.
+- **Explicit-Path Git Commits & Secret Scanning:** `git_stage_and_commit` rejects `.` and path traversal, scans selected files for `.env`, API tokens, private keys, and >5 MB binaries, and commits **only** the selected paths (`git commit -- <paths>`).
+- **No Force Push:** Push never uses `--force` or `--force-with-lease`, blocks `main`/`master` without `allow_main_push=true`, and checks branch protection best-effort.
+- **Localhost Defense-in-Depth:** `github-bridge-web` binds strictly to loopback (`127.0.0.1`/`localhost`/`::1`) and enforces `Host` allowlisting, `Origin` checks, per-session `X-Bridge-CSRF` tokens, `ALLOWED_REPO_ROOTS` containment, and `SCREENSHOT_DIR` containment.
+
+---
+
+## Development & Testing
+
+```powershell
+# Install dev/test dependencies
+python -m pip install -e ".[dev]"
+
+# Backend lint + unit, integration, MCP-compat & Playwright E2E tests
+ruff check --select E,F,W --ignore E501 github_bridge tests
+pytest -v
+
+# Frontend tests, typecheck & production build
+cd frontend
+npm test -- --run
+npm run build
+```
+
+For hot-reload development:
+
+```powershell
+# Terminal 1: FastAPI backend with auto-reload (127.0.0.1:8765)
+.venv\Scripts\github-bridge-web.exe --reload
+
+# Terminal 2: Vite dev server (127.0.0.1:5173 proxying /api -> 8765)
+cd frontend
+npm run dev
+```
+
+---
 
 ## Troubleshooting
 
-- `GitHub API 401`: token invalid, expired, or not sent to the server process.
-- `403` / `404`: check token permissions, repository selection, SSO authorization, and rate limits.
-- Playwright browser missing: run `python -m playwright install chromium`.
-- MCP server not appearing: verify the absolute Python path, working directory, IDE environment expansion, and server logs.
+- **`GitHub API 401`**: `GITHUB_TOKEN` is missing, expired, or not passed to the server process.
+- **`403` / `404`**: Check fine-grained PAT repository selection, required permissions table above, or SSO authorization.
+- **Playwright browser missing**: Run `python -m playwright install chromium`.
+- **MCP server not showing in your IDE**: Verify the absolute Python path inside `.venv`, confirm `ALLOWED_REPO_ROOTS` uses valid paths, and check your IDE's MCP server logs.
