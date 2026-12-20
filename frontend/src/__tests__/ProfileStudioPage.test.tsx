@@ -100,4 +100,71 @@ describe("ProfileStudioPage", () => {
     );
     expect(screen.getByRole("button", { name: "Commit README to GitHub" })).toBeDisabled();
   });
+
+  it("skips /github/auth when unconfigured and sends empty string when clearing a loaded bio", async () => {
+    const user = userEvent.setup();
+    const seenUrls: string[] = [];
+    let previewBody: Record<string, string> | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.endsWith("/session/bootstrap")) {
+        return new Response(
+          JSON.stringify({
+            csrf_token: "test-csrf",
+            version: "0.2.0",
+            config: {
+              github_api_url: "https://api.github.com",
+              github_default_repo: "",
+              allowed_repo_roots: [],
+              context_max_files: 80,
+              data_dir: "C:/data",
+              screenshot_dir: "C:/shots",
+              token_status: { configured: false, source: "none", token_hint: "not configured" },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/github/profile")) {
+        return new Response(JSON.stringify({ bio: "Existing bio", name: "Octo" }), { status: 200 });
+      }
+      if (url.endsWith("/github/profile/preview")) {
+        previewBody = JSON.parse(String(init?.body || "{}")) as Record<string, string>;
+        return new Response(
+          JSON.stringify({
+            dry_run: true,
+            would_update: previewBody,
+            current: { bio: "Existing bio" },
+            warning: "Public profile change.",
+            preview_token: "tok_clear_12345678",
+            expires_at: new Date(Date.now() + 300_000).toISOString(),
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ConsoleProvider>
+          <ProfileStudioPage />
+        </ConsoleProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(seenUrls.some((u) => u.endsWith("/session/bootstrap"))).toBe(true));
+    expect(seenUrls.some((u) => u.endsWith("/github/auth"))).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Profile Metadata" }));
+    await user.click(screen.getByRole("button", { name: "Load Current Profile" }));
+    const bioBox = await screen.findByDisplayValue("Existing bio");
+    await user.clear(bioBox);
+
+    await user.click(screen.getByRole("button", { name: "Preview Profile Update" }));
+    await waitFor(() => expect(previewBody).toEqual({ bio: "" }));
+  });
 });

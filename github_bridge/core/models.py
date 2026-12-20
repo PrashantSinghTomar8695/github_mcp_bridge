@@ -12,7 +12,6 @@ class PreviewReceipt(BaseModel):
     preview_token: str
     action: str
     expires_at: datetime
-    payload_hash: str
 
 
 # ---------- GitHub Auth & Repositories ----------
@@ -31,10 +30,159 @@ class AuthStatusResult(BaseModel):
 class RepoValidationResult(BaseModel):
     repository: str
     url: Optional[str] = None
+    description: Optional[str] = None
+    topics: list[str] = Field(default_factory=list)
     private: Optional[bool] = None
     default_branch: Optional[str] = None
     permissions: dict[str, Any] = Field(default_factory=dict)
     archived: Optional[bool] = None
+
+
+class RepoCreatePreview(BaseModel):
+    dry_run: bool = True
+    name: str
+    description: str = ""
+    private: bool = True
+    auto_init: bool = False
+    warning: str
+    preview_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class RepoCreateResult(BaseModel):
+    created: bool = True
+    repository: str
+    url: Optional[str] = None
+    clone_url: Optional[str] = None
+    private: bool
+    default_branch: Optional[str] = None
+    audit_id: Optional[int] = None
+
+
+class RepoMetaPreview(BaseModel):
+    dry_run: bool = True
+    repository: str
+    current_description: Optional[str] = None
+    new_description: Optional[str] = None
+    current_topics: list[str] = Field(default_factory=list)
+    new_topics: Optional[list[str]] = None
+    warning: str
+    preview_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class RepoMetaResult(BaseModel):
+    updated: bool = True
+    repository: str
+    description: Optional[str] = None
+    topics: list[str] = Field(default_factory=list)
+    audit_id: Optional[int] = None
+
+
+class RepoFilePreview(BaseModel):
+    dry_run: bool = True
+    repository: str
+    path: str
+    exists: bool
+    base_sha: Optional[str] = None
+    diff: str
+    branch: Optional[str] = None
+    message: str
+    warning: str
+    preview_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class RepoFileWriteResult(BaseModel):
+    updated: bool = True
+    repository: str
+    path: str
+    commit_sha: Optional[str] = None
+    commit_url: Optional[str] = None
+    audit_id: Optional[int] = None
+
+
+class PullRequestSummary(BaseModel):
+    number: int
+    title: str
+    state: str
+    html_url: str
+    head: str
+    base: str
+    user: Optional[str] = None
+    draft: bool = False
+    updated_at: Optional[str] = None
+
+
+class PullRequestPreview(BaseModel):
+    dry_run: bool = True
+    repository: str
+    title: str
+    body: str
+    head: str
+    base: str
+    draft: bool = False
+    warning: str
+    preview_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class PullRequestResult(BaseModel):
+    created: bool = True
+    number: int
+    title: str
+    html_url: str
+    audit_id: Optional[int] = None
+
+
+class WorkflowRunSummary(BaseModel):
+    id: int
+    name: str
+    status: Optional[str] = None
+    conclusion: Optional[str] = None
+    head_branch: Optional[str] = None
+    head_sha: Optional[str] = None
+    html_url: str
+    created_at: Optional[str] = None
+
+
+class ReleaseSummary(BaseModel):
+    id: int
+    tag_name: str
+    name: Optional[str] = None
+    draft: bool = False
+    prerelease: bool = False
+    html_url: str
+    published_at: Optional[str] = None
+
+
+class ReleaseDraftNotes(BaseModel):
+    repository: str
+    latest_tag: Optional[str] = None
+    commits_count: int = 0
+    suggested_notes: str
+
+
+class ReleasePreview(BaseModel):
+    dry_run: bool = True
+    repository: str
+    tag_name: str
+    name: str
+    body: str
+    target_commitish: Optional[str] = None
+    draft: bool = False
+    prerelease: bool = False
+    warning: str
+    preview_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class ReleaseResult(BaseModel):
+    created: bool = True
+    id: int
+    tag_name: str
+    html_url: str
+    audit_id: Optional[int] = None
 
 
 # ---------- GitHub Profile & README ----------
@@ -77,6 +225,7 @@ class ReadmePreviewResult(BaseModel):
     repository: str
     path: str = "README.md"
     exists: bool
+    base_sha: Optional[str] = None
     diff: str
     new_content: str
     branch: Optional[str] = None
@@ -177,6 +326,7 @@ class GitCommitPreview(BaseModel):
     untracked_paths: str
     message: str
     warning: str
+    safety_warnings: list[str] = Field(default_factory=list)
     preview_token: Optional[str] = None
     expires_at: Optional[datetime] = None
 
@@ -186,6 +336,73 @@ class GitCommitResult(BaseModel):
     commit_sha: str
     branch: str
     summary: str
+    audit_id: Optional[int] = None
+
+
+class GitBranchListResult(BaseModel):
+    current: str
+    branches: list[str]
+
+
+class GitBranchPreview(BaseModel):
+    dry_run: bool = True
+    path: str
+    branch: str
+    create: bool = False
+    command: str
+    warning: str
+    preview_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class GitBranchResult(BaseModel):
+    switched: bool = True
+    branch: str
+    created: bool = False
+    audit_id: Optional[int] = None
+
+
+class GitRemotePreview(BaseModel):
+    dry_run: bool = True
+    path: str
+    name: str
+    url: str
+    command: str
+    warning: str
+    preview_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class GitRemoteResult(BaseModel):
+    added: bool = True
+    name: str
+    url: str
+    audit_id: Optional[int] = None
+
+
+class GitLogEntry(BaseModel):
+    sha: str
+    short_sha: str
+    subject: str
+    author: str
+    date: str
+
+
+class GitStashPreview(BaseModel):
+    dry_run: bool = True
+    path: str
+    action: Literal["push", "pop"]
+    message: Optional[str] = None
+    command: str
+    warning: str
+    preview_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class GitStashResult(BaseModel):
+    ok: bool = True
+    action: Literal["push", "pop"]
+    stdout: str
     audit_id: Optional[int] = None
 
 

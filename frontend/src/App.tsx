@@ -4,6 +4,7 @@ import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { AppShell } from "./components/layout/AppShell";
 import { ConsoleProvider } from "./context/ConsoleContext";
 import { AuditLogPage } from "./pages/AuditLogPage";
+import { GitHubOpsPage } from "./pages/GitHubOpsPage";
 import { GitWorkbenchPage } from "./pages/GitWorkbenchPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProfileStudioPage } from "./pages/ProfileStudioPage";
@@ -28,6 +29,7 @@ export function App() {
               <Routes>
                 <Route path="/" element={<OverviewPage />} />
                 <Route path="/profile" element={<ProfileStudioPage />} />
+                <Route path="/github-ops" element={<GitHubOpsPage />} />
                 <Route path="/git" element={<GitWorkbenchPage />} />
                 <Route path="/screenshots" element={<ScreenshotStudioPage />} />
                 <Route path="/audit" element={<AuditLogPage />} />

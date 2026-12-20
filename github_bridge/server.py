@@ -355,5 +355,85 @@ async def render_ui_screenshot(
     }
 
 
+@mcp.tool()
+async def github_create_repository(
+    name: str,
+    description: str = "",
+    private: bool = True,
+    auto_init: bool = False,
+    dry_run: bool = True,
+    confirm: bool = False,
+) -> dict:
+    """Preview or create a GitHub repository. Writes require dry_run=false and confirm=true."""
+    svc = get_container().github_service
+    preview = svc.preview_create_repo(
+        name=name, description=description, private=private, auto_init=auto_init
+    )
+    if dry_run or not confirm:
+        return preview.model_dump(exclude={"preview_token", "expires_at"})
+    res = await _translate_errors(
+        svc.execute_create_repo(
+            name=preview.name,
+            description=preview.description,
+            private=preview.private,
+            auto_init=preview.auto_init,
+        )
+    )
+    return res.model_dump(exclude={"audit_id"})
+
+
+@mcp.tool()
+async def github_update_repository_metadata(
+    repository: str,
+    description: Optional[str] = None,
+    topics: Optional[list[str]] = None,
+    dry_run: bool = True,
+    confirm: bool = False,
+) -> dict:
+    """Preview or update repository description/topics. Writes require dry_run=false and confirm=true."""
+    svc = get_container().github_service
+    preview = await _translate_errors(
+        svc.preview_update_repo_meta(repository, description=description, topics=topics)
+    )
+    if dry_run or not confirm:
+        return preview.model_dump(exclude={"preview_token", "expires_at"})
+    res = await _translate_errors(
+        svc.execute_update_repo_meta(
+            preview.repository, description=preview.new_description, topics=preview.new_topics
+        )
+    )
+    return res.model_dump(exclude={"audit_id"})
+
+
+@mcp.tool()
+async def github_write_repository_file(
+    repository: str,
+    path: str,
+    new_content: str,
+    message: str = "Update file",
+    branch: Optional[str] = None,
+    dry_run: bool = True,
+    confirm: bool = False,
+) -> dict:
+    """Preview or commit any file path to a GitHub repository. Writes require dry_run=false and confirm=true."""
+    svc = get_container().github_service
+    preview = await _translate_errors(
+        svc.preview_repo_file_write(repository, path, new_content, message=message, branch=branch)
+    )
+    if dry_run or not confirm:
+        return preview.model_dump(exclude={"preview_token", "expires_at"})
+    res = await _translate_errors(
+        svc.execute_repo_file_write(
+            preview.repository,
+            preview.path,
+            new_content,
+            preview.message,
+            branch=preview.branch,
+            expected_sha=preview.base_sha,
+        )
+    )
+    return res.model_dump(exclude={"audit_id"})
+
+
 def main() -> None:
     mcp.run()

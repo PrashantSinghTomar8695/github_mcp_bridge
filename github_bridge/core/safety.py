@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import difflib
-import hashlib
-import json
 import re
 import secrets
 import threading
@@ -24,6 +22,40 @@ _SECRET_PATTERNS = [
     re.compile(r"(https?://)[^/\s@]+@"),
     re.compile(r"\b(github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+|ghs_[A-Za-z0-9]+|gho_[A-Za-z0-9]+)\b"),
 ]
+
+_COMMIT_SECRET_PATTERNS = [
+    ("GitHub token", re.compile(r"\b(github_pat_[A-Za-z0-9_]{10,}|ghp_[A-Za-z0-9]{10,}|ghs_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,})\b")),
+    ("Private key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    ("API key", re.compile(r"\b(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\b")),
+]
+_MAX_SAFE_FILE_BYTES = 5 * 1024 * 1024
+
+
+def scan_commit_paths(repo_root: Path, paths: list[str]) -> list[str]:
+    """Scan explicitly selected files for secrets, .env files, or large binaries (>5 MB)."""
+    warnings: list[str] = []
+    for item in paths:
+        target = (repo_root / item).resolve()
+        if not target.is_file():
+            continue
+        name = target.name.lower()
+        if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
+            warnings.append(f"Sensitive env file selected: {item}")
+        try:
+            size = target.stat().st_size
+        except OSError:
+            continue
+        if size > _MAX_SAFE_FILE_BYTES:
+            warnings.append(f"Large file ({size / (1024 * 1024):.1f} MB > 5 MB): {item}")
+            continue
+        try:
+            text = target.read_text(encoding="utf-8", errors="ignore")[:200_000]
+        except OSError:
+            continue
+        for label, pattern in _COMMIT_SECRET_PATTERNS:
+            if pattern.search(text):
+                warnings.append(f"Potential {label} detected in {item}")
+    return warnings
 
 
 def redact_secrets(text: str) -> str:
@@ -142,6 +174,30 @@ class PathGuard:
         return cleaned
 
     @staticmethod
+    def validate_remote_url(url: str) -> str:
+        cleaned = url.strip()
+        if not cleaned or not (
+            cleaned.startswith("https://")
+            or cleaned.startswith("http://")
+            or cleaned.startswith("git@")
+            or cleaned.startswith("ssh://")
+        ):
+            raise ValidationError("Remote URL must start with https://, ssh://, or git@.")
+        if re.search(r"https?://[^/\s@]+@", cleaned):
+            raise SafetyViolationError(
+                "Embedded credentials in remote URL are blocked.",
+                recovery="Use a clean URL without username:token@ and authenticate via Git Credential Manager or SSH.",
+            )
+        return cleaned
+
+    @staticmethod
+    def validate_branch_name(branch: str) -> str:
+        cleaned = branch.strip()
+        if not cleaned or cleaned.startswith("-") or ".." in cleaned or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", cleaned):
+            raise ValidationError("Invalid Git branch name.")
+        return cleaned
+
+    @staticmethod
     def validate_screenshot_url(url: str) -> str:
         parsed = urlparse(url.strip())
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -188,7 +244,6 @@ class PathGuard:
 @dataclass
 class _StoredPreview:
     action: str
-    payload_hash: str
     params: dict[str, Any]
     expires_at: datetime
 
@@ -206,21 +261,14 @@ class PreviewTokenStore:
         for tok in expired:
             self._tokens.pop(tok, None)
 
-    @staticmethod
-    def _hash_payload(action: str, params: dict[str, Any]) -> str:
-        canonical = json.dumps({"action": action, "params": params}, sort_keys=True, default=str)
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
     def issue(self, action: str, params: dict[str, Any]) -> PreviewReceipt:
         now = datetime.now(timezone.utc)
         expires_at = now + timedelta(seconds=self._ttl_seconds)
-        payload_hash = self._hash_payload(action, params)
         token = secrets.token_urlsafe(32)
         with self._lock:
             self._evict_expired(now)
             self._tokens[token] = _StoredPreview(
                 action=action,
-                payload_hash=payload_hash,
                 params=dict(params),
                 expires_at=expires_at,
             )
@@ -228,7 +276,6 @@ class PreviewTokenStore:
             preview_token=token,
             action=action,
             expires_at=expires_at,
-            payload_hash=payload_hash,
         )
 
     def consume(self, token: str, expected_action: str) -> dict[str, Any]:

@@ -1,24 +1,33 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
+  Archive,
   ArrowDownToLine,
   ArrowUpFromLine,
   CheckSquare,
   GitBranch,
   GitCommitHorizontal,
+  History,
   KeyRound,
+  Link2,
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type {
   GitAuthStatusResult,
+  GitBranchListResult,
+  GitBranchPreview,
   GitCommitPreview,
   GitCommitResult,
+  GitLogEntry,
   GitPullPreview,
   GitPullResult,
   GitPushPreview,
   GitPushResult,
+  GitRemotePreview,
+  GitStashPreview,
   GitStatusResult,
 } from "../api/types";
 import { ErrorAlert } from "../components/common/ErrorAlert";
@@ -58,6 +67,118 @@ export function GitWorkbenchPage() {
       }),
     enabled: Boolean(activeRepo),
     retry: false,
+  });
+
+  const branchesQuery = useQuery({
+    queryKey: ["git-branches", activeRepo],
+    queryFn: () =>
+      apiRequest<GitBranchListResult>("/git/branches", {
+        method: "POST",
+        body: { repo_path: activeRepo },
+      }),
+    enabled: Boolean(activeRepo),
+    retry: false,
+  });
+
+  const logQuery = useQuery({
+    queryKey: ["git-log", activeRepo],
+    queryFn: () =>
+      apiRequest<GitLogEntry[]>("/git/log?limit=15", {
+        method: "POST",
+        body: { repo_path: activeRepo },
+      }),
+    enabled: Boolean(activeRepo),
+    retry: false,
+  });
+
+  // ---- #4 & #11 Branch, Remote, Inline Diff, Stash ----
+  const [branchInput, setBranchInput] = useState("");
+  const [branchCreate, setBranchCreate] = useState(false);
+  const [branchPreview, setBranchPreview] = useState<GitBranchPreview | null>(null);
+  const [remoteName, setRemoteName] = useState("origin");
+  const [remoteUrl, setRemoteUrl] = useState("");
+  const [remotePreview, setRemotePreview] = useState<GitRemotePreview | null>(null);
+  const [stashMessage, setStashMessage] = useState("");
+  const [stashPreview, setStashPreview] = useState<GitStashPreview | null>(null);
+  const [inlineDiffTitle, setInlineDiffTitle] = useState<string | null>(null);
+  const [inlineDiffText, setInlineDiffText] = useState<string>("");
+
+  const previewBranch = useMutation({
+    mutationFn: () =>
+      apiRequest<GitBranchPreview>("/git/branches/preview", {
+        method: "POST",
+        body: { repo_path: activeRepo, branch: branchInput, create: branchCreate },
+      }),
+    onSuccess: (res) => setBranchPreview(res),
+  });
+  const execBranch = useMutation({
+    mutationFn: (token: string) =>
+      apiRequest("/git/branches/execute", { method: "POST", body: { preview_token: token, confirm: true } }),
+    onSuccess: () => {
+      setBranchPreview(null);
+      setBranchInput("");
+      refreshAll();
+    },
+  });
+
+  const previewRemote = useMutation({
+    mutationFn: () =>
+      apiRequest<GitRemotePreview>("/git/remotes/preview", {
+        method: "POST",
+        body: { repo_path: activeRepo, name: remoteName, url: remoteUrl },
+      }),
+    onSuccess: (res) => setRemotePreview(res),
+  });
+  const execRemote = useMutation({
+    mutationFn: (token: string) =>
+      apiRequest("/git/remotes/execute", { method: "POST", body: { preview_token: token, confirm: true } }),
+    onSuccess: () => {
+      setRemotePreview(null);
+      setRemoteUrl("");
+      refreshAll();
+    },
+  });
+
+  const previewStash = useMutation({
+    mutationFn: (action: "push" | "pop") =>
+      apiRequest<GitStashPreview>("/git/stash/preview", {
+        method: "POST",
+        body: { repo_path: activeRepo, action, message: stashMessage.trim() || undefined },
+      }),
+    onSuccess: (res) => setStashPreview(res),
+  });
+  const execStash = useMutation({
+    mutationFn: (token: string) =>
+      apiRequest("/git/stash/execute", { method: "POST", body: { preview_token: token, confirm: true } }),
+    onSuccess: () => {
+      setStashPreview(null);
+      setStashMessage("");
+      refreshAll();
+    },
+  });
+
+  const inspectFileDiff = useMutation({
+    mutationFn: (path: string) =>
+      apiRequest<{ path: string; diff: string }>("/git/diff/file", {
+        method: "POST",
+        body: { repo_path: activeRepo, path },
+      }),
+    onSuccess: (res) => {
+      setInlineDiffTitle(`File diff: ${res.path}`);
+      setInlineDiffText(res.diff);
+    },
+  });
+
+  const inspectCommitDiff = useMutation({
+    mutationFn: (sha: string) =>
+      apiRequest<{ sha: string; diff: string }>("/git/diff/commit", {
+        method: "POST",
+        body: { repo_path: activeRepo, sha },
+      }),
+    onSuccess: (res) => {
+      setInlineDiffTitle(`Commit ${res.sha.slice(0, 8)}`);
+      setInlineDiffText(res.diff);
+    },
   });
 
   // ---- Explicit Stage & Commit ----
@@ -187,6 +308,10 @@ export function GitWorkbenchPage() {
   const refreshAll = () => {
     statusQuery.refetch();
     authQuery.refetch();
+    branchesQuery.refetch();
+    logQuery.refetch();
+    queryClient.invalidateQueries({ queryKey: ["discovered-repos"] });
+    queryClient.invalidateQueries({ queryKey: ["audit-events"] });
   };
 
   return (
@@ -322,11 +447,11 @@ export function GitWorkbenchPage() {
                     {statusQuery.data.files.map((file) => {
                       const checked = selectedFiles.includes(file.path);
                       return (
-                        <label
+                        <div
                           key={file.path}
-                          className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-xs hover:bg-[var(--bg-elevated)]/60"
+                          className="flex items-center justify-between gap-3 px-3 py-2 text-xs hover:bg-[var(--bg-elevated)]/60"
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                             <input
                               type="checkbox"
                               checked={checked}
@@ -334,11 +459,20 @@ export function GitWorkbenchPage() {
                               className="h-4 w-4 accent-cyan-500"
                             />
                             <span className="font-mono-code truncate">{file.path}</span>
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => inspectFileDiff.mutate(file.path)}
+                              className="font-mono-code text-[11px] text-cyan-500 hover:underline"
+                            >
+                              diff
+                            </button>
+                            <StatusBadge variant={file.untracked ? "amber" : "cyan"}>
+                              {file.untracked ? "untracked" : `${file.index_status}${file.worktree_status}`.trim()}
+                            </StatusBadge>
                           </div>
-                          <StatusBadge variant={file.untracked ? "amber" : "cyan"}>
-                            {file.untracked ? "untracked" : `${file.index_status}${file.worktree_status}`.trim()}
-                          </StatusBadge>
-                        </label>
+                        </div>
                       );
                     })}
                   </div>
@@ -491,6 +625,167 @@ export function GitWorkbenchPage() {
                   )}
                 </section>
               </div>
+              {/* Inline File / Commit Diff Viewer (#11) */}
+              {inlineDiffTitle && (
+                <section className="telemetry-panel space-y-2 p-4">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-mono-code font-semibold">{inlineDiffTitle}</span>
+                    <button
+                      type="button"
+                      onClick={() => setInlineDiffTitle(null)}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <UnifiedDiffViewer diff={inlineDiffText} />
+                </section>
+              )}
+
+              {/* Branch Switcher, Remote Config & Safe Stash (#4, #11) */}
+              <div className="grid gap-4 lg:grid-cols-3">
+                <section className="telemetry-panel space-y-3 p-4">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <GitBranch className="h-4 w-4 text-cyan-400" />
+                    Branches
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(branchesQuery.data?.branches ?? []).map((br) => (
+                      <button
+                        key={br}
+                        type="button"
+                        onClick={() => {
+                          setBranchInput(br);
+                          setBranchCreate(false);
+                        }}
+                        className={`font-mono-code rounded border px-2 py-0.5 text-[11px] ${
+                          br === branchesQuery.data?.current
+                            ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-400"
+                            : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                        }`}
+                      >
+                        {br}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={branchInput}
+                    onChange={(e) => setBranchInput(e.target.value)}
+                    placeholder="Branch name"
+                    className="telemetry-input font-mono-code w-full px-2.5 py-1.5 text-xs"
+                  />
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                    <input
+                      type="checkbox"
+                      checked={branchCreate}
+                      onChange={(e) => setBranchCreate(e.target.checked)}
+                      className="accent-cyan-500"
+                    />
+                    Create new branch (-b)
+                  </label>
+                  {previewBranch.error && <ErrorAlert error={previewBranch.error} />}
+                  <button
+                    type="button"
+                    disabled={!branchInput.trim() || previewBranch.isPending}
+                    onClick={() => previewBranch.mutate()}
+                    className="rounded-lg bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-500 hover:bg-cyan-500/25 disabled:opacity-45"
+                  >
+                    Preview Checkout
+                  </button>
+                </section>
+
+                <section className="telemetry-panel space-y-3 p-4">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <Link2 className="h-4 w-4 text-emerald-400" />
+                    Configure Remote
+                  </h2>
+                  <input
+                    type="text"
+                    value={remoteName}
+                    onChange={(e) => setRemoteName(e.target.value)}
+                    placeholder="origin"
+                    className="telemetry-input font-mono-code w-full px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={remoteUrl}
+                    onChange={(e) => setRemoteUrl(e.target.value)}
+                    placeholder="https://github.com/owner/repo.git"
+                    className="telemetry-input font-mono-code w-full px-2.5 py-1.5 text-xs"
+                  />
+                  {previewRemote.error && <ErrorAlert error={previewRemote.error} />}
+                  <button
+                    type="button"
+                    disabled={!remoteName.trim() || !remoteUrl.trim() || previewRemote.isPending}
+                    onClick={() => previewRemote.mutate()}
+                    className="rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 disabled:opacity-45"
+                  >
+                    Preview Remote Add/Update
+                  </button>
+                </section>
+
+                <section className="telemetry-panel space-y-3 p-4">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <Archive className="h-4 w-4 text-amber-400" />
+                    Safe Stash
+                  </h2>
+                  <input
+                    type="text"
+                    value={stashMessage}
+                    onChange={(e) => setStashMessage(e.target.value)}
+                    placeholder="Optional stash note"
+                    className="telemetry-input w-full px-2.5 py-1.5 text-xs"
+                  />
+                  {previewStash.error && <ErrorAlert error={previewStash.error} />}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => previewStash.mutate("push")}
+                      className="flex-1 rounded-lg border border-amber-500/35 bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
+                    >
+                      Stash Push
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => previewStash.mutate("pop")}
+                      className="flex-1 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                    >
+                      Stash Pop
+                    </button>
+                  </div>
+                </section>
+              </div>
+
+              {/* Recent Commits Log (#11) */}
+              <section className="telemetry-panel space-y-3 p-5">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <History className="h-4 w-4 text-cyan-400" />
+                  Recent Commits (click to inspect diff)
+                </h2>
+                {Array.isArray(logQuery.data) && logQuery.data.length > 0 ? (
+                  <div className="divide-y divide-[var(--border-subtle)]">
+                    {logQuery.data.map((entry) => (
+                      <button
+                        key={entry.sha}
+                        type="button"
+                        onClick={() => inspectCommitDiff.mutate(entry.sha)}
+                        className="flex w-full items-center justify-between gap-3 py-2 text-left text-xs hover:bg-[var(--bg-elevated)]/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="font-mono-code text-cyan-500">{entry.short_sha}</span>
+                          <span className="truncate font-medium text-[var(--text-primary)]">{entry.subject}</span>
+                        </div>
+                        <span className="font-mono-code shrink-0 text-[11px] text-[var(--text-muted)]">
+                          {entry.author} • {entry.date}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--text-muted)]">No commits found.</p>
+                )}
+              </section>
             </>
           )}
         </>
@@ -512,6 +807,22 @@ export function GitWorkbenchPage() {
       >
         {commitPreview && (
           <div className="space-y-3">
+            {commitPreview.safety_warnings?.length > 0 && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-500/50 bg-rose-500/12 p-3 text-xs text-rose-700 dark:text-rose-200 space-y-1"
+              >
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="h-4 w-4 text-rose-500" />
+                  Pre-Commit Secret / Large-File Warnings
+                </div>
+                <ul className="list-disc pl-5">
+                  {commitPreview.safety_warnings.map((w, idx) => (
+                    <li key={idx} className="font-mono-code">{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="rounded-lg bg-[var(--bg-elevated)] p-3 text-xs space-y-1">
               <div>
                 <span className="text-[var(--text-muted)]">Message:</span>{" "}
@@ -587,6 +898,54 @@ export function GitWorkbenchPage() {
             </div>
           </div>
         )}
+      </ConfirmMutationModal>
+      {/* Branch, Remote & Stash Confirmation Modals */}
+      <ConfirmMutationModal
+        open={Boolean(branchPreview)}
+        title={`Confirm Branch Checkout (${branchPreview?.branch || ""})`}
+        warning={branchPreview?.warning || ""}
+        confirmLabel="Switch Branch"
+        expiresAt={branchPreview?.expires_at}
+        isSubmitting={execBranch.isPending}
+        error={execBranch.error}
+        onClose={() => setBranchPreview(null)}
+        onConfirm={() => branchPreview && execBranch.mutate(branchPreview.preview_token)}
+      >
+        <div className="font-mono-code rounded-lg bg-[var(--bg-canvas)] p-3 text-xs">
+          $ {branchPreview?.command}
+        </div>
+      </ConfirmMutationModal>
+
+      <ConfirmMutationModal
+        open={Boolean(remotePreview)}
+        title={`Confirm Remote (${remotePreview?.name || ""})`}
+        warning={remotePreview?.warning || ""}
+        confirmLabel="Save Remote"
+        expiresAt={remotePreview?.expires_at}
+        isSubmitting={execRemote.isPending}
+        error={execRemote.error}
+        onClose={() => setRemotePreview(null)}
+        onConfirm={() => remotePreview && execRemote.mutate(remotePreview.preview_token)}
+      >
+        <div className="font-mono-code rounded-lg bg-[var(--bg-canvas)] p-3 text-xs">
+          $ {remotePreview?.command}
+        </div>
+      </ConfirmMutationModal>
+
+      <ConfirmMutationModal
+        open={Boolean(stashPreview)}
+        title={`Confirm Safe Stash (${stashPreview?.action || ""})`}
+        warning={stashPreview?.warning || ""}
+        confirmLabel={`Run git stash ${stashPreview?.action || ""}`}
+        expiresAt={stashPreview?.expires_at}
+        isSubmitting={execStash.isPending}
+        error={execStash.error}
+        onClose={() => setStashPreview(null)}
+        onConfirm={() => stashPreview && execStash.mutate(stashPreview.preview_token)}
+      >
+        <div className="font-mono-code rounded-lg bg-[var(--bg-canvas)] p-3 text-xs">
+          $ {stashPreview?.command}
+        </div>
       </ConfirmMutationModal>
     </div>
   );

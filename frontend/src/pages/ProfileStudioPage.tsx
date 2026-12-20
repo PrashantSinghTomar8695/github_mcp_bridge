@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import DOMPurify from "dompurify";
+import { marked } from "marked";
 import {
   Download,
   Eye,
   FolderSearch,
+  Image as ImageIcon,
   Plus,
   Sparkles,
   Trash2,
   UserPen,
 } from "lucide-react";
-import { apiRequest } from "../api/client";
+import { apiRequest, bootstrapSession } from "../api/client";
 import type {
   AuthStatusResult,
   ContextSynthesisResult,
@@ -20,6 +23,8 @@ import type {
   ReadmeCurrentResult,
   ReadmePreviewResult,
   ReadmeWriteResult,
+  RepoFilePreview,
+  RepoFileWriteResult,
 } from "../api/types";
 import { ErrorAlert } from "../components/common/ErrorAlert";
 import { StatusBadge } from "../components/common/StatusBadge";
@@ -27,7 +32,8 @@ import { UnifiedDiffViewer } from "../components/diff/UnifiedDiffViewer";
 import { ConfirmMutationModal } from "../components/safety/ConfirmMutationModal";
 import { useConsole } from "../context/ConsoleContext";
 
-type Tab = "readme" | "metadata";
+type Tab = "readme" | "banner" | "metadata";
+type EditorView = "edit" | "split" | "preview";
 type PresetStyle = "Telemetry HUD" | "Cyber-Minimal" | "Monochrome Glass";
 
 interface ProjectRow {
@@ -41,9 +47,15 @@ export function ProfileStudioPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("readme");
 
+  const { data: session } = useQuery({
+    queryKey: ["session-bootstrap"],
+    queryFn: () => bootstrapSession(),
+  });
+
   const authQuery = useQuery({
     queryKey: ["github-auth"],
     queryFn: () => apiRequest<AuthStatusResult>("/github/auth"),
+    enabled: Boolean(session?.config.token_status.configured),
     retry: false,
   });
 
@@ -53,6 +65,7 @@ export function ProfileStudioPage() {
   const [location, setLocation] = useState("");
   const [blog, setBlog] = useState("");
   const [company, setCompany] = useState("");
+  const [dirtyFields, setDirtyFields] = useState<Record<string, boolean>>({});
   const [profilePreview, setProfilePreview] = useState<ProfileUpdatePreview | null>(null);
   const [profileResult, setProfileResult] = useState<ProfileUpdateResult | null>(null);
 
@@ -64,17 +77,17 @@ export function ProfileStudioPage() {
       setLocation(data.location || "");
       setBlog(data.blog || "");
       setCompany(data.company || "");
+      setDirtyFields({});
     },
   });
 
   const previewProfileMutation = useMutation({
     mutationFn: () => {
+      const values = { bio, name, location, blog, company };
       const body: Record<string, string> = {};
-      if (bio.trim()) body.bio = bio;
-      if (name.trim()) body.name = name;
-      if (location.trim()) body.location = location;
-      if (blog.trim()) body.blog = blog;
-      if (company.trim()) body.company = company;
+      for (const [k, v] of Object.entries(values)) {
+        if (dirtyFields[k]) body[k] = v;
+      }
       return apiRequest<ProfileUpdatePreview>("/github/profile/preview", {
         method: "POST",
         body,
@@ -105,6 +118,7 @@ export function ProfileStudioPage() {
   const [branch, setBranch] = useState("");
   const [commitMessage, setCommitMessage] = useState("Update profile README");
   const [readmeContent, setReadmeContent] = useState("");
+  const [editorView, setEditorView] = useState<EditorView>("split");
   const [style, setStyle] = useState<PresetStyle>("Telemetry HUD");
   const [headline, setHeadline] = useState("Systems • Automation • Developer Tooling");
   const [stackText, setStackText] = useState("Linux, Python, Bash, Git, CI/CD");
@@ -114,6 +128,72 @@ export function ProfileStudioPage() {
   const [synthesisInfo, setSynthesisInfo] = useState<ContextSynthesisResult | null>(null);
   const [readmePreview, setReadmePreview] = useState<ReadmePreviewResult | null>(null);
   const [readmeResult, setReadmeResult] = useState<ReadmeWriteResult | null>(null);
+
+  // ---- #8 SVG Banner Builder state ----
+  const [bannerDisplayName, setBannerDisplayName] = useState("");
+  const [bannerSubtitle, setBannerSubtitle] = useState("SYSTEMS & EDGE COMPUTE  •  LOCAL-FIRST  •  FULL-STACK");
+  const [bannerPills, setBannerPills] = useState("PYTHON · TS, FASTAPI · REACT, MCP · GIT, PLAYWRIGHT");
+  const [bannerAccent, setBannerAccent] = useState("#22D3EE");
+  const [bannerSecondary, setBannerSecondary] = useState("#6366F1");
+  const [bannerStatus, setBannerStatus] = useState("SYSTEMS ONLINE");
+  const [bannerAnimated, setBannerAnimated] = useState(true);
+  const [bannerSvg, setBannerSvg] = useState("");
+  const [bannerPublishPreview, setBannerPublishPreview] = useState<RepoFilePreview | null>(null);
+  const [bannerPublishResult, setBannerPublishResult] = useState<RepoFileWriteResult | null>(null);
+
+  const sanitizedPreviewHtml = useMemo(() => {
+    if (!readmeContent.trim() || editorView === "edit") return "";
+    const rawHtml = marked.parse(readmeContent, { async: false }) as string;
+    return DOMPurify.sanitize(rawHtml);
+  }, [readmeContent, editorView]);
+
+  const renderBanner = useMutation({
+    mutationFn: () =>
+      apiRequest<{ svg: string }>("/profile/banner/render", {
+        method: "POST",
+        body: {
+          username: username.trim() || "operator",
+          display_name: bannerDisplayName.trim() || username.trim() || "DEVELOPER",
+          subtitle: bannerSubtitle,
+          pills: bannerPills.split(",").map((p) => p.trim()).filter(Boolean),
+          accent: bannerAccent,
+          secondary: bannerSecondary,
+          status_text: bannerStatus,
+          animated: bannerAnimated,
+        },
+      }),
+    onSuccess: (res) => setBannerSvg(res.svg),
+  });
+
+  const previewPublishBanner = useMutation({
+    mutationFn: () =>
+      apiRequest<RepoFilePreview>("/github/repositories/file/preview", {
+        method: "POST",
+        body: {
+          repository: `${username.trim()}/${username.trim()}`,
+          path: "assets/banner.svg",
+          new_content: bannerSvg,
+          message: "feat: update Telemetry HUD banner SVG",
+        },
+      }),
+    onSuccess: (res) => {
+      setBannerPublishResult(null);
+      setBannerPublishPreview(res);
+    },
+  });
+
+  const execPublishBanner = useMutation({
+    mutationFn: (token: string) =>
+      apiRequest<RepoFileWriteResult>("/github/repositories/file/execute", {
+        method: "POST",
+        body: { preview_token: token, confirm: true },
+      }),
+    onSuccess: (res) => {
+      setBannerPublishPreview(null);
+      setBannerPublishResult(res);
+      queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+    },
+  });
 
   useEffect(() => {
     if (authQuery.data?.login && !username) {
@@ -229,6 +309,17 @@ export function ProfileStudioPage() {
           </button>
           <button
             type="button"
+            onClick={() => setTab("banner")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              tab === "banner"
+                ? "bg-cyan-500/20 text-cyan-600 dark:text-cyan-300"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            SVG Banner Builder
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("metadata")}
             className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
               tab === "metadata"
@@ -241,7 +332,147 @@ export function ProfileStudioPage() {
         </div>
       </div>
 
-      {tab === "metadata" ? (
+      {tab === "banner" ? (
+        <section className="telemetry-panel space-y-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold">
+                <ImageIcon className="h-4 w-4 text-cyan-400" />
+                Telemetry HUD SVG Banner Builder
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Generate a GitHub-safe animated SVG hero banner and publish it directly to{" "}
+                <code className="font-mono-code">{username || "username"}/{username || "username"}/assets/banner.svg</code>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => renderBanner.mutate()}
+              disabled={renderBanner.isPending}
+              className="rounded-lg bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+            >
+              {renderBanner.isPending ? "Rendering..." : "Render Live SVG"}
+            </button>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <label className="space-y-1 text-xs">
+              <span className="text-[var(--text-secondary)]">GitHub Username</span>
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="your-login"
+                className="telemetry-input font-mono-code w-full px-3 py-2 text-xs"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="text-[var(--text-secondary)]">Display Name</span>
+              <input
+                type="text"
+                value={bannerDisplayName}
+                onChange={(e) => setBannerDisplayName(e.target.value)}
+                placeholder="YOUR NAME"
+                className="telemetry-input w-full px-3 py-2 text-xs"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="text-[var(--text-secondary)]">Status Beacon</span>
+              <input
+                type="text"
+                value={bannerStatus}
+                onChange={(e) => setBannerStatus(e.target.value)}
+                className="telemetry-input font-mono-code w-full px-3 py-2 text-xs"
+              />
+            </label>
+            <label className="space-y-1 text-xs md:col-span-2">
+              <span className="text-[var(--text-secondary)]">Subtitle</span>
+              <input
+                type="text"
+                value={bannerSubtitle}
+                onChange={(e) => setBannerSubtitle(e.target.value)}
+                className="telemetry-input font-mono-code w-full px-3 py-2 text-xs"
+              />
+            </label>
+            <div className="flex items-end gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="block text-[var(--text-secondary)]">Primary</span>
+                <input
+                  type="color"
+                  value={bannerAccent}
+                  onChange={(e) => setBannerAccent(e.target.value)}
+                  className="h-9 w-12 cursor-pointer rounded border border-[var(--border-subtle)] bg-transparent"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-[var(--text-secondary)]">Secondary</span>
+                <input
+                  type="color"
+                  value={bannerSecondary}
+                  onChange={(e) => setBannerSecondary(e.target.value)}
+                  className="h-9 w-12 cursor-pointer rounded border border-[var(--border-subtle)] bg-transparent"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 pb-2">
+                <input
+                  type="checkbox"
+                  checked={bannerAnimated}
+                  onChange={(e) => setBannerAnimated(e.target.checked)}
+                  className="accent-cyan-500"
+                />
+                Animated
+              </label>
+            </div>
+            <label className="space-y-1 text-xs md:col-span-3">
+              <span className="text-[var(--text-secondary)]">4 Stack Pills (comma-separated)</span>
+              <input
+                type="text"
+                value={bannerPills}
+                onChange={(e) => setBannerPills(e.target.value)}
+                className="telemetry-input font-mono-code w-full px-3 py-2 text-xs"
+              />
+            </label>
+          </div>
+
+          {renderBanner.error && <ErrorAlert error={renderBanner.error} />}
+          {previewPublishBanner.error && <ErrorAlert error={previewPublishBanner.error} />}
+          {bannerPublishResult && (
+            <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-200">
+              Published <span className="font-mono-code">{bannerPublishResult.repository}/assets/banner.svg</span>!
+            </div>
+          )}
+
+          {bannerSvg && (
+            <div className="space-y-3">
+              <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#0d1117] p-3">
+                <img
+                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(bannerSvg)}`}
+                  alt="Generated Telemetry HUD SVG Banner"
+                  className="w-full rounded"
+                />
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <a
+                  href={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(bannerSvg)}`}
+                  download="banner.svg"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download banner.svg
+                </a>
+                <button
+                  type="button"
+                  disabled={!username.trim() || previewPublishBanner.isPending}
+                  onClick={() => previewPublishBanner.mutate()}
+                  className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-45"
+                >
+                  Preview & Publish to assets/banner.svg
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : tab === "metadata" ? (
         <section className="telemetry-panel space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -274,7 +505,10 @@ export function ProfileStudioPage() {
               <input
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setDirtyFields((d) => ({ ...d, name: true }));
+                }}
                 className="telemetry-input w-full px-3 py-2 text-sm"
               />
             </label>
@@ -283,7 +517,10 @@ export function ProfileStudioPage() {
               <input
                 type="text"
                 value={company}
-                onChange={(e) => setCompany(e.target.value)}
+                onChange={(e) => {
+                  setCompany(e.target.value);
+                  setDirtyFields((d) => ({ ...d, company: true }));
+                }}
                 className="telemetry-input w-full px-3 py-2 text-sm"
               />
             </label>
@@ -292,7 +529,10 @@ export function ProfileStudioPage() {
               <input
                 type="text"
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                onChange={(e) => {
+                  setLocation(e.target.value);
+                  setDirtyFields((d) => ({ ...d, location: true }));
+                }}
                 className="telemetry-input w-full px-3 py-2 text-sm"
               />
             </label>
@@ -301,7 +541,10 @@ export function ProfileStudioPage() {
               <input
                 type="text"
                 value={blog}
-                onChange={(e) => setBlog(e.target.value)}
+                onChange={(e) => {
+                  setBlog(e.target.value);
+                  setDirtyFields((d) => ({ ...d, blog: true }));
+                }}
                 className="telemetry-input w-full px-3 py-2 text-sm"
               />
             </label>
@@ -310,7 +553,10 @@ export function ProfileStudioPage() {
               <textarea
                 rows={3}
                 value={bio}
-                onChange={(e) => setBio(e.target.value)}
+                onChange={(e) => {
+                  setBio(e.target.value);
+                  setDirtyFields((d) => ({ ...d, bio: true }));
+                }}
                 className="telemetry-input w-full px-3 py-2 text-sm"
               />
             </label>
@@ -553,28 +799,61 @@ export function ProfileStudioPage() {
                   Load existing README, edit Markdown, inspect unified diff, then confirm commit via GitHub Contents API.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => loadRemoteReadme.mutate()}
-                disabled={!username.trim() || loadRemoteReadme.isPending}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] disabled:opacity-45"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {loadRemoteReadme.isPending ? "Fetching..." : "Load Remote README"}
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]">
+                  {(["edit", "split", "preview"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setEditorView(mode)}
+                      className={`rounded px-2.5 py-1 capitalize transition ${
+                        editorView === mode
+                          ? "bg-cyan-500/20 font-semibold text-cyan-600 dark:text-cyan-300"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadRemoteReadme.mutate()}
+                  disabled={!username.trim() || loadRemoteReadme.isPending}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] disabled:opacity-45"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {loadRemoteReadme.isPending ? "Fetching..." : "Load Remote README"}
+                </button>
+              </div>
             </div>
 
             {loadRemoteReadme.error && (
               <ErrorAlert error={loadRemoteReadme.error} title="Could not fetch remote README" />
             )}
 
-            <textarea
-              rows={16}
-              value={readmeContent}
-              onChange={(e) => setReadmeContent(e.target.value)}
-              placeholder="# username&#10;Write or generate your GitHub profile README Markdown here..."
-              className="telemetry-input font-mono-code w-full p-3.5 text-xs leading-5"
-            />
+            <div className={editorView === "split" ? "grid gap-4 lg:grid-cols-2" : ""}>
+              {editorView !== "preview" && (
+                <textarea
+                  rows={16}
+                  value={readmeContent}
+                  onChange={(e) => setReadmeContent(e.target.value)}
+                  placeholder="# username&#10;Write or generate your GitHub profile README Markdown here..."
+                  className="telemetry-input font-mono-code w-full p-3.5 text-xs leading-5"
+                />
+              )}
+              {editorView !== "edit" && (
+                <div
+                  aria-label="Rendered Markdown Preview"
+                  className="max-h-[420px] overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-sm leading-6 [&_code]:rounded [&_code]:bg-[var(--bg-elevated)] [&_code]:px-1 [&_h1]:mb-2 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:border-b [&_h2]:border-[var(--border-subtle)] [&_h2]:pb-1 [&_h2]:text-base [&_h2]:font-semibold [&_pre]:my-2 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-[var(--bg-elevated)] [&_pre]:p-3 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[var(--border-subtle)] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[var(--border-subtle)] [&_th]:bg-[var(--bg-elevated)] [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-5"
+                  dangerouslySetInnerHTML={{
+                    __html:
+                      sanitizedPreviewHtml ||
+                      '<p class="text-xs opacity-60">Live Markdown preview appears here...</p>',
+                  }}
+                />
+              )}
+            </div>
 
             <div className="grid gap-3 md:grid-cols-3">
               <label className="space-y-1 text-xs md:col-span-2">
@@ -699,6 +978,22 @@ export function ProfileStudioPage() {
             <UnifiedDiffViewer diff={readmePreview.diff} />
           </div>
         )}
+      </ConfirmMutationModal>
+      {/* Banner Publish Modal */}
+      <ConfirmMutationModal
+        open={Boolean(bannerPublishPreview)}
+        title={`Confirm SVG Banner Commit (${bannerPublishPreview?.repository || ""})`}
+        warning={bannerPublishPreview?.warning || "Commits assets/banner.svg to your public profile repository."}
+        confirmLabel="Publish banner.svg"
+        expiresAt={bannerPublishPreview?.expires_at}
+        isSubmitting={execPublishBanner.isPending}
+        error={execPublishBanner.error}
+        onClose={() => setBannerPublishPreview(null)}
+        onConfirm={() => {
+          if (bannerPublishPreview) execPublishBanner.mutate(bannerPublishPreview.preview_token);
+        }}
+      >
+        {bannerPublishPreview && <UnifiedDiffViewer diff={bannerPublishPreview.diff} />}
       </ConfirmMutationModal>
     </div>
   );

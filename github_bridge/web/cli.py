@@ -23,27 +23,15 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=settings.web_port, help="Bind port (default: 8765)")
     parser.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
     parser.add_argument("--open", dest="open_browser", action="store_true", help="Open browser automatically")
-    parser.add_argument(
-        "--allow-remote",
-        action="store_true",
-        help="Explicitly allow binding to a non-loopback interface (not recommended).",
-    )
     args = parser.parse_args()
-
-    if args.host not in _LOOPBACK_HOSTS and not args.allow_remote:
-        print(
-            f"ERROR: Refusing to bind to non-loopback host '{args.host}' without --allow-remote.\n"
-            "This console has local Git, filesystem, and Playwright access. Keep it bound to 127.0.0.1.",
-            file=sys.stderr,
-        )
-        sys.exit(2)
 
     if args.host not in _LOOPBACK_HOSTS:
         print(
-            f"WARNING: Binding GitHub Bridge Web Console to '{args.host}'. "
-            "Ensure strict network isolation!",
+            f"ERROR: Refusing to bind to non-loopback host '{args.host}'.\n"
+            "This console has local Git, filesystem, and Playwright access and only allows loopback hosts.",
             file=sys.stderr,
         )
+        sys.exit(2)
 
     url = f"http://{args.host}:{args.port}"
     print(f"GitHub Bridge Telemetry Console -> {url}")

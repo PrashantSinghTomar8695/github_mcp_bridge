@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import re
 from pathlib import Path
 from typing import Optional
@@ -196,3 +197,125 @@ I build and support reliable systems, automate operational workflows, and turn p
                 "Use github_profile_readme_preview before github_profile_readme_write.",
             ],
         )
+
+    @staticmethod
+    def render_banner_svg(
+        *,
+        username: str,
+        display_name: str,
+        subtitle: str = "SYSTEMS & EDGE COMPUTE  •  LOCAL-FIRST  •  FULL-STACK",
+        pills: Optional[list[str]] = None,
+        accent: str = "#22D3EE",
+        secondary: str = "#6366F1",
+        status_text: str = "SYSTEMS ONLINE",
+        animated: bool = True,
+    ) -> str:
+        """Render a GitHub-safe Telemetry HUD SVG banner with strict XML escaping."""
+        safe_user = html.escape((username or "OPERATOR").upper()[:32])
+        safe_name = html.escape((display_name or username or "DEVELOPER").upper()[:34])
+        safe_sub = html.escape(subtitle[:84])
+        safe_status = html.escape(status_text[:24])
+        hex_re = re.compile(r"^#[0-9A-Fa-f]{6}$")
+        c1 = accent if hex_re.match(accent) else "#22D3EE"
+        c2 = secondary if hex_re.match(secondary) else "#6366F1"
+        pill_list = [p.strip()[:26] for p in (pills or ["PYTHON · TS", "FASTAPI · REACT", "MCP · GIT", "PLAYWRIGHT"]) if p.strip()][:4]
+
+        pill_svg_parts: list[str] = []
+        x_cursor = 0
+        for idx, text in enumerate(pill_list):
+            w = max(116, min(200, len(text) * 8 + 28))
+            stroke = c1 if idx % 2 == 0 else c2
+            pill_svg_parts.append(
+                f'<rect x="{x_cursor}" y="0" width="{w}" height="28" rx="6" fill="#0F172A" stroke="{stroke}" stroke-opacity="0.45"/>'
+                f'<text x="{x_cursor + w // 2}" y="18.5" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#E2E8F0">{html.escape(text)}</text>'
+            )
+            x_cursor += w + 12
+        pills_markup = "\n      ".join(pill_svg_parts)
+        anim_css = (
+            ".scanline{animation:scan 6.5s linear infinite;}"
+            ".pulse-dot{animation:pulse 2.2s ease-in-out infinite;}"
+            ".ring-spin{transform-origin:990px 168px;animation:spin 28s linear infinite;}"
+            ".ring-rev{transform-origin:990px 168px;animation:spinRev 20s linear infinite;}"
+            "@keyframes scan{0%{transform:translateY(-40px)}100%{transform:translateY(340px)}}"
+            "@keyframes pulse{0%,100%{opacity:1}50%{opacity:.32}}"
+            "@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}"
+            "@keyframes spinRev{from{transform:rotate(360deg)}to{transform:rotate(0deg)}}"
+            if animated
+            else ""
+        )
+        return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="{safe_name} Telemetry HUD Banner">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050811"/>
+      <stop offset="50%" stop-color="#0A1020"/>
+      <stop offset="100%" stop-color="#060B16"/>
+    </linearGradient>
+    <radialGradient id="g1" cx="22%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="{c1}" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#050811" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="84%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="{c2}" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#050811" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="nameGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="{c1}"/>
+    </linearGradient>
+    <linearGradient id="accentLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="{c1}" stop-opacity="0.95"/>
+      <stop offset="65%" stop-color="{c2}" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="{c1}" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="scanGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="{c1}" stop-opacity="0"/>
+      <stop offset="50%" stop-color="{c1}" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="{c1}" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#1E293B" stroke-width="0.7" stroke-opacity="0.45"/>
+    </pattern>
+    <clipPath id="cardClip"><rect x="8" y="8" width="1184" height="304" rx="18"/></clipPath>
+    <style>
+      .mono{{font-family:'JetBrains Mono','Cascadia Code',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}}
+      .sans{{font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Inter,Roboto,sans-serif;}}
+      {anim_css}
+    </style>
+  </defs>
+  <g clip-path="url(#cardClip)">
+    <rect x="8" y="8" width="1184" height="304" rx="18" fill="url(#bgGrad)"/>
+    <rect x="8" y="8" width="1184" height="304" fill="url(#grid)"/>
+    <rect x="8" y="8" width="1184" height="304" fill="url(#g1)"/>
+    <rect x="8" y="8" width="1184" height="304" fill="url(#g2)"/>
+    <rect class="scanline" x="8" y="0" width="1184" height="34" fill="url(#scanGrad)"/>
+    <rect x="8" y="8" width="1184" height="44" fill="#080D19" fill-opacity="0.72"/>
+    <line x1="8" y1="52" x2="1192" y2="52" stroke="#1E293B" stroke-width="1"/>
+    <text x="42" y="35" class="mono" font-size="12.5" font-weight="600" fill="#64748B" letter-spacing="2">SYS.NODE // <tspan fill="{c1}">{safe_user}</tspan></text>
+    <circle cx="944" cy="30" r="4.5" fill="#10B981" class="pulse-dot"/>
+    <text x="958" y="35" class="mono" font-size="12" font-weight="600" fill="#10B981" letter-spacing="1.6">{safe_status}</text>
+    <path d="M 32 76 L 32 64 L 54 64" fill="none" stroke="{c1}" stroke-width="2" stroke-opacity="0.8"/>
+    <path d="M 32 282 L 32 294 L 54 294" fill="none" stroke="{c1}" stroke-width="2" stroke-opacity="0.8"/>
+    <path d="M 1168 76 L 1168 64 L 1146 64" fill="none" stroke="{c2}" stroke-width="2" stroke-opacity="0.8"/>
+    <path d="M 1168 282 L 1168 294 L 1146 294" fill="none" stroke="{c2}" stroke-width="2" stroke-opacity="0.8"/>
+    <text x="54" y="102" class="mono" font-size="12" font-weight="600" fill="{c1}" letter-spacing="3.2">&gt; OPERATOR_PROFILE.INIT()</text>
+    <text x="52" y="156" class="sans" font-size="46" font-weight="800" fill="url(#nameGrad)" letter-spacing="1.2">{safe_name}</text>
+    <rect x="54" y="174" width="710" height="2" fill="url(#accentLine)"/>
+    <text x="54" y="206" class="mono" font-size="13.5" font-weight="500" fill="#CBD5E1" letter-spacing="1.2">{safe_sub}</text>
+    <g transform="translate(54, 228)">
+      {pills_markup}
+    </g>
+    <g>
+      <circle cx="990" cy="168" r="96" fill="none" stroke="#1E293B" stroke-width="1"/>
+      <circle cx="990" cy="168" r="78" fill="none" stroke="{c1}" stroke-width="1.4" stroke-opacity="0.45" stroke-dasharray="18 10 6 10" class="ring-spin"/>
+      <circle cx="990" cy="168" r="56" fill="none" stroke="{c2}" stroke-width="1.6" stroke-opacity="0.55" stroke-dasharray="28 14" class="ring-rev"/>
+      <circle cx="990" cy="168" r="34" fill="#0B1324" stroke="{c1}" stroke-width="1.2" stroke-opacity="0.65"/>
+      <rect x="971" y="160" width="5" height="20" rx="2" fill="{c1}"/>
+      <rect x="979" y="152" width="5" height="28" rx="2" fill="{c1}"/>
+      <rect x="987" y="146" width="5" height="34" rx="2" fill="{c2}"/>
+      <rect x="995" y="154" width="5" height="26" rx="2" fill="{c1}"/>
+      <rect x="1003" y="162" width="5" height="18" rx="2" fill="#10B981"/>
+      <text x="990" y="290" text-anchor="middle" class="mono" font-size="10.5" fill="#64748B" letter-spacing="2">TELEMETRY CORE</text>
+    </g>
+  </g>
+  <rect x="8" y="8" width="1184" height="304" rx="18" fill="none" stroke="#1E293B" stroke-width="1.5"/>
+</svg>"""

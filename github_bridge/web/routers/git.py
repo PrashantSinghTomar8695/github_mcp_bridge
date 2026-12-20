@@ -5,28 +5,41 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Query
 
 from github_bridge.core.container import BridgeContainer
-from github_bridge.core.errors import NotFoundError, SafetyViolationError
+from github_bridge.core.errors import NotFoundError
 from github_bridge.core.models import (
     DiscoveredRepo,
     FavoriteRepo,
     GitAuthStatusResult,
+    GitBranchListResult,
+    GitBranchPreview,
+    GitBranchResult,
     GitCommitPreview,
     GitCommitResult,
+    GitLogEntry,
     GitPullPreview,
     GitPullResult,
     GitPushPreview,
     GitPushResult,
+    GitRemotePreview,
+    GitRemoteResult,
+    GitStashPreview,
+    GitStashResult,
     GitStatusResult,
 )
 from github_bridge.core.safety import PathGuard
-from github_bridge.web.deps import get_container, get_request_id
+from github_bridge.web.deps import consume_confirmed, get_container, get_request_id
 from github_bridge.web.schemas import (
     ConfirmExecuteRequest,
     FavoriteRepoRequest,
+    GitBranchPreviewRequest,
+    GitCommitDiffRequest,
     GitCommitPreviewRequest,
+    GitFileDiffRequest,
     GitPullPreviewRequest,
     GitPushPreviewRequest,
+    GitRemotePreviewRequest,
     GitRepoPathRequest,
+    GitStashPreviewRequest,
 )
 
 router = APIRouter(prefix="/git", tags=["git"])
@@ -123,9 +136,9 @@ async def execute_git_pull(
     container: BridgeContainer = Depends(get_container),
     request_id: str = Depends(get_request_id),
 ) -> GitPullResult:
-    if not body.confirm:
-        raise SafetyViolationError("Explicit confirm=true is required to execute git pull.")
-    params = container.preview_tokens.consume(body.preview_token, "git.pull")
+    params = consume_confirmed(
+        container, body, "git.pull", "Explicit confirm=true is required to execute git pull."
+    )
     res = await container.git_service.execute_pull(
         params["repo_path"],
         remote=params["remote"],
@@ -182,9 +195,9 @@ async def execute_git_commit(
     container: BridgeContainer = Depends(get_container),
     request_id: str = Depends(get_request_id),
 ) -> GitCommitResult:
-    if not body.confirm:
-        raise SafetyViolationError("Explicit confirm=true is required to stage and commit files.")
-    params = container.preview_tokens.consume(body.preview_token, "git.commit")
+    params = consume_confirmed(
+        container, body, "git.commit", "Explicit confirm=true is required to stage and commit files."
+    )
     res = await container.git_service.execute_stage_and_commit(
         params["repo_path"], paths=params["paths"], message=params["message"]
     )
@@ -246,9 +259,9 @@ async def execute_git_push(
     container: BridgeContainer = Depends(get_container),
     request_id: str = Depends(get_request_id),
 ) -> GitPushResult:
-    if not body.confirm:
-        raise SafetyViolationError("Explicit confirm=true is required to execute git push.")
-    params = container.preview_tokens.consume(body.preview_token, "git.push")
+    params = consume_confirmed(
+        container, body, "git.push", "Explicit confirm=true is required to execute git push."
+    )
     res = await container.git_service.execute_push(
         params["repo_path"],
         remote=params["remote"],
@@ -267,4 +280,159 @@ async def execute_git_push(
         request_id=request_id,
     )
     res.audit_id = audit_id
+    return res
+
+
+# ---------- Branches, Remotes, Log, Diff & Stash (#4, #11) ----------
+
+
+@router.post("/branches", response_model=GitBranchListResult)
+async def list_branches(
+    body: GitRepoPathRequest,
+    container: BridgeContainer = Depends(get_container),
+) -> GitBranchListResult:
+    return await container.git_service.list_branches(body.repo_path)
+
+
+@router.post("/branches/preview", response_model=GitBranchPreview)
+async def preview_checkout_branch(
+    body: GitBranchPreviewRequest,
+    container: BridgeContainer = Depends(get_container),
+) -> GitBranchPreview:
+    preview = await container.git_service.preview_checkout_branch(
+        body.repo_path, body.branch, create=body.create
+    )
+    receipt = container.preview_tokens.issue(
+        "git.branch", {"repo_path": preview.path, "branch": preview.branch, "create": preview.create}
+    )
+    preview.preview_token = receipt.preview_token
+    preview.expires_at = receipt.expires_at
+    return preview
+
+
+@router.post("/branches/execute", response_model=GitBranchResult)
+async def execute_checkout_branch(
+    body: ConfirmExecuteRequest,
+    container: BridgeContainer = Depends(get_container),
+    request_id: str = Depends(get_request_id),
+) -> GitBranchResult:
+    params = consume_confirmed(
+        container, body, "git.branch", "Explicit confirm=true is required to switch or create a branch."
+    )
+    res = await container.git_service.execute_checkout_branch(
+        params["repo_path"], params["branch"], create=params["create"]
+    )
+    res.audit_id = await container.store.log_audit(
+        category="git",
+        action="git.checkout_branch",
+        phase="execute",
+        status="success",
+        target=params["repo_path"],
+        summary=f"{'Created and switched' if res.created else 'Switched'} to branch {res.branch}",
+        request_id=request_id,
+    )
+    return res
+
+
+@router.post("/remotes/preview", response_model=GitRemotePreview)
+async def preview_add_remote(
+    body: GitRemotePreviewRequest,
+    container: BridgeContainer = Depends(get_container),
+) -> GitRemotePreview:
+    preview = await container.git_service.preview_add_remote(body.repo_path, body.name, body.url)
+    receipt = container.preview_tokens.issue(
+        "git.remote", {"repo_path": preview.path, "name": preview.name, "url": preview.url}
+    )
+    preview.preview_token = receipt.preview_token
+    preview.expires_at = receipt.expires_at
+    return preview
+
+
+@router.post("/remotes/execute", response_model=GitRemoteResult)
+async def execute_add_remote(
+    body: ConfirmExecuteRequest,
+    container: BridgeContainer = Depends(get_container),
+    request_id: str = Depends(get_request_id),
+) -> GitRemoteResult:
+    params = consume_confirmed(
+        container, body, "git.remote", "Explicit confirm=true is required to configure a Git remote."
+    )
+    res = await container.git_service.execute_add_remote(
+        params["repo_path"], params["name"], params["url"]
+    )
+    res.audit_id = await container.store.log_audit(
+        category="git",
+        action="git.remote_configure",
+        phase="execute",
+        status="success",
+        target=params["repo_path"],
+        summary=f"Configured remote {res.name} -> {res.url}",
+        request_id=request_id,
+    )
+    return res
+
+
+@router.post("/log", response_model=list[GitLogEntry])
+async def git_recent_log(
+    body: GitRepoPathRequest,
+    limit: int = Query(default=15, ge=1, le=50),
+    container: BridgeContainer = Depends(get_container),
+) -> list[GitLogEntry]:
+    return await container.git_service.recent_log(body.repo_path, limit=limit)
+
+
+@router.post("/diff/file")
+async def git_file_diff(
+    body: GitFileDiffRequest,
+    container: BridgeContainer = Depends(get_container),
+) -> dict[str, str]:
+    return {"path": body.path, "diff": await container.git_service.file_diff(body.repo_path, body.path)}
+
+
+@router.post("/diff/commit")
+async def git_commit_diff(
+    body: GitCommitDiffRequest,
+    container: BridgeContainer = Depends(get_container),
+) -> dict[str, str]:
+    return {"sha": body.sha, "diff": await container.git_service.commit_diff(body.repo_path, body.sha)}
+
+
+@router.post("/stash/preview", response_model=GitStashPreview)
+async def preview_git_stash(
+    body: GitStashPreviewRequest,
+    container: BridgeContainer = Depends(get_container),
+) -> GitStashPreview:
+    preview = await container.git_service.preview_stash(
+        body.repo_path, body.action, message=body.message
+    )
+    receipt = container.preview_tokens.issue(
+        "git.stash",
+        {"repo_path": preview.path, "action": preview.action, "message": preview.message},
+    )
+    preview.preview_token = receipt.preview_token
+    preview.expires_at = receipt.expires_at
+    return preview
+
+
+@router.post("/stash/execute", response_model=GitStashResult)
+async def execute_git_stash(
+    body: ConfirmExecuteRequest,
+    container: BridgeContainer = Depends(get_container),
+    request_id: str = Depends(get_request_id),
+) -> GitStashResult:
+    params = consume_confirmed(
+        container, body, "git.stash", "Explicit confirm=true is required to run git stash."
+    )
+    res = await container.git_service.execute_stash(
+        params["repo_path"], params["action"], message=params["message"]
+    )
+    res.audit_id = await container.store.log_audit(
+        category="git",
+        action=f"git.stash_{res.action}",
+        phase="execute",
+        status="success",
+        target=params["repo_path"],
+        summary=f"Executed git stash {res.action}",
+        request_id=request_id,
+    )
     return res

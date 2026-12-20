@@ -5,7 +5,6 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 
 from github_bridge.core.container import BridgeContainer
-from github_bridge.core.errors import SafetyViolationError
 from github_bridge.core.models import (
     ContextSynthesisResult,
     FuturisticProfileResult,
@@ -13,8 +12,10 @@ from github_bridge.core.models import (
     ReadmePreviewResult,
     ReadmeWriteResult,
 )
-from github_bridge.web.deps import get_container, get_request_id
+from github_bridge.web.deps import consume_confirmed, get_container, get_request_id
 from github_bridge.web.schemas import (
+    BannerSvgRequest,
+    BannerSvgResponse,
     ConfirmExecuteRequest,
     ContextSynthesisRequest,
     GenerateProfileRequest,
@@ -91,6 +92,7 @@ async def preview_profile_readme(
             "new_content": body.new_content,
             "message": body.message,
             "branch": body.branch,
+            "base_sha": preview.base_sha,
         },
     )
     preview.preview_token = receipt.preview_token
@@ -114,17 +116,19 @@ async def execute_profile_readme_write(
     container: BridgeContainer = Depends(get_container),
     request_id: str = Depends(get_request_id),
 ) -> ReadmeWriteResult:
-    if not body.confirm:
-        raise SafetyViolationError(
-            "Explicit confirm=true is required to commit README.md to GitHub.",
-            recovery="Check the confirmation box after inspecting the unified diff.",
-        )
-    params = container.preview_tokens.consume(body.preview_token, "profile.readme.write")
+    params = consume_confirmed(
+        container,
+        body,
+        "profile.readme.write",
+        "Explicit confirm=true is required to commit README.md to GitHub.",
+    )
     res = await container.github_service.execute_profile_readme_write(
         username=params["username"],
         new_content=params["new_content"],
         message=params["message"],
         branch=params["branch"],
+        expected_sha=params["base_sha"],
+        use_expected_sha=True,
     )
     audit_id = await container.store.log_audit(
         category="profile",
@@ -139,3 +143,21 @@ async def execute_profile_readme_write(
     )
     res.audit_id = audit_id
     return res
+
+
+@router.post("/banner/render", response_model=BannerSvgResponse)
+async def render_banner_svg(
+    body: BannerSvgRequest,
+    container: BridgeContainer = Depends(get_container),
+) -> BannerSvgResponse:
+    svg = container.profile_service.render_banner_svg(
+        username=body.username,
+        display_name=body.display_name,
+        subtitle=body.subtitle,
+        pills=body.pills,
+        accent=body.accent,
+        secondary=body.secondary,
+        status_text=body.status_text,
+        animated=body.animated,
+    )
+    return BannerSvgResponse(svg=svg)

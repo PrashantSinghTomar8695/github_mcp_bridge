@@ -9,7 +9,7 @@ from github_bridge.core.container import BridgeContainer
 from github_bridge.core.errors import NotFoundError, PathContainmentError
 from github_bridge.core.models import ScreenshotRecord, ScreenshotResult
 from github_bridge.web.deps import get_container, get_request_id
-from github_bridge.web.schemas import CaptureScreenshotRequest
+from github_bridge.web.schemas import CaptureMatrixRequest, CaptureScreenshotRequest
 
 router = APIRouter(prefix="/screenshots", tags=["screenshots"])
 
@@ -54,6 +54,46 @@ async def capture_screenshot(
     res.image_url = rec.image_url
     res.created_at = rec.created_at
     return res
+
+
+@router.post("/matrix", response_model=list[ScreenshotResult])
+async def capture_screenshot_matrix(
+    body: CaptureMatrixRequest,
+    container: BridgeContainer = Depends(get_container),
+    request_id: str = Depends(get_request_id),
+) -> list[ScreenshotResult]:
+    results = await container.screenshot_service.capture_matrix(
+        url=body.url,
+        viewports=list(body.viewports),
+        color_schemes=list(body.color_schemes),
+        full_page=body.full_page,
+        selector=body.selector,
+        wait_until=body.wait_until,
+        settle_ms=body.settle_ms,
+    )
+    for res in results:
+        rec = await container.store.add_screenshot(
+            url=res.url,
+            viewport=res.viewport_name,
+            color_scheme=res.color_scheme,
+            full_page=res.full_page,
+            selector=res.selector,
+            file_path=res.screenshot_path,
+            http_status=res.http_status,
+        )
+        res.id = rec.id
+        res.image_url = rec.image_url
+        res.created_at = rec.created_at
+    await container.store.log_audit(
+        category="screenshot",
+        action="screenshot.capture_matrix",
+        phase="execute",
+        status="success",
+        target=body.url,
+        summary=f"Captured {len(results)}-shot matrix ({','.join(body.viewports)} x {','.join(body.color_schemes)})",
+        request_id=request_id,
+    )
+    return results
 
 
 @router.get("", response_model=list[ScreenshotRecord])

@@ -56,10 +56,168 @@ export interface AuthStatusResult {
 export interface RepoValidationResult {
   repository: string;
   url?: string | null;
+  description?: string | null;
+  topics?: string[];
   private?: boolean | null;
   default_branch?: string | null;
   permissions: Record<string, boolean>;
   archived?: boolean | null;
+}
+
+export interface McpConfigSnippetResponse {
+  python_path: string;
+  cwd: string;
+  snippet_json: string;
+}
+
+export interface RepoCreatePreview {
+  dry_run: boolean;
+  name: string;
+  description: string;
+  private: boolean;
+  auto_init: boolean;
+  warning: string;
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface RepoCreateResult {
+  created: boolean;
+  repository: string;
+  url?: string | null;
+  clone_url?: string | null;
+  private: boolean;
+  default_branch?: string | null;
+}
+
+export interface RepoMetaPreview {
+  dry_run: boolean;
+  repository: string;
+  current_description?: string | null;
+  new_description?: string | null;
+  current_topics: string[];
+  new_topics?: string[] | null;
+  warning: string;
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface RepoMetaResult {
+  updated: boolean;
+  repository: string;
+  description?: string | null;
+  topics: string[];
+}
+
+export interface RepoFilePreview {
+  dry_run: boolean;
+  repository: string;
+  path: string;
+  exists: boolean;
+  diff: string;
+  branch?: string | null;
+  message: string;
+  warning: string;
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface RepoFileWriteResult {
+  updated: boolean;
+  repository: string;
+  path: string;
+  commit_sha?: string | null;
+  commit_url?: string | null;
+}
+
+export interface PullRequestSummary {
+  number: number;
+  title: string;
+  state: string;
+  html_url: string;
+  head: string;
+  base: string;
+  user?: string | null;
+  draft: boolean;
+  updated_at?: string | null;
+}
+
+export interface PullRequestPreview {
+  dry_run: boolean;
+  repository: string;
+  title: string;
+  body: string;
+  head: string;
+  base: string;
+  draft: boolean;
+  warning: string;
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface PullRequestResult {
+  created: boolean;
+  number: number;
+  title: string;
+  html_url: string;
+}
+
+export interface WorkflowRunSummary {
+  id: number;
+  name: string;
+  status?: string | null;
+  conclusion?: string | null;
+  head_branch?: string | null;
+  head_sha?: string | null;
+  html_url: string;
+  created_at?: string | null;
+}
+
+export interface RerunWorkflowPreview {
+  dry_run: boolean;
+  repository: string;
+  run_id: number;
+  warning: string;
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface ReleaseSummary {
+  id: number;
+  tag_name: string;
+  name?: string | null;
+  draft: boolean;
+  prerelease: boolean;
+  html_url: string;
+  published_at?: string | null;
+}
+
+export interface ReleaseDraftNotes {
+  repository: string;
+  latest_tag?: string | null;
+  commits_count: number;
+  suggested_notes: string;
+}
+
+export interface ReleasePreview {
+  dry_run: boolean;
+  repository: string;
+  tag_name: string;
+  name: string;
+  body: string;
+  target_commitish?: string | null;
+  draft: boolean;
+  prerelease: boolean;
+  warning: string;
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface ReleaseResult {
+  created: boolean;
+  id: number;
+  tag_name: string;
+  html_url: string;
 }
 
 export interface CurrentProfileFields {
@@ -191,6 +349,53 @@ export interface GitCommitPreview {
   tracked_diff: string;
   untracked_paths: string;
   message: string;
+  warning: string;
+  safety_warnings: string[];
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface GitBranchListResult {
+  current: string;
+  branches: string[];
+}
+
+export interface GitBranchPreview {
+  dry_run: boolean;
+  path: string;
+  branch: string;
+  create: boolean;
+  command: string;
+  warning: string;
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface GitRemotePreview {
+  dry_run: boolean;
+  path: string;
+  name: string;
+  url: string;
+  command: string;
+  warning: string;
+  preview_token: string;
+  expires_at: string;
+}
+
+export interface GitLogEntry {
+  sha: string;
+  short_sha: string;
+  subject: string;
+  author: string;
+  date: string;
+}
+
+export interface GitStashPreview {
+  dry_run: boolean;
+  path: string;
+  action: "push" | "pop";
+  message?: string | null;
+  command: string;
   warning: string;
   preview_token: string;
   expires_at: string;

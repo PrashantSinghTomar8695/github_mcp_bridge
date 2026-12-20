@@ -33,6 +33,13 @@ class SettingsUpdateRequest(BaseModel):
     context_max_files: Optional[int] = Field(default=None, ge=1, le=2000)
     session_github_token: Optional[str] = None
     clear_session_token: bool = False
+    persist_to_env: bool = False
+
+
+class McpConfigSnippetResponse(BaseModel):
+    python_path: str
+    cwd: str
+    snippet_json: str
 
 
 class ValidateRepoRequest(BaseModel):
@@ -117,3 +124,101 @@ class AuditListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RepoCreatePreviewRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    description: str = ""
+    private: bool = True
+    auto_init: bool = False
+
+
+class RepoMetaPreviewRequest(BaseModel):
+    repository: Optional[str] = None
+    description: Optional[str] = None
+    topics: Optional[list[str]] = None
+
+
+class RepoFilePreviewRequest(BaseModel):
+    repository: Optional[str] = None
+    path: str = Field(..., min_length=1)
+    new_content: str
+    message: str = "Update file"
+    branch: Optional[str] = None
+
+
+class PullRequestPreviewRequest(BaseModel):
+    repository: Optional[str] = None
+    title: str = Field(..., min_length=1)
+    head: str = Field(..., min_length=1)
+    base: Optional[str] = None
+    body: str = ""
+    draft: bool = False
+
+
+class RerunWorkflowPreviewRequest(BaseModel):
+    repository: Optional[str] = None
+    run_id: int = Field(..., ge=1)
+
+
+class ReleasePreviewRequest(BaseModel):
+    repository: Optional[str] = None
+    tag_name: str = Field(..., min_length=1)
+    name: Optional[str] = None
+    body: str = ""
+    target_commitish: Optional[str] = None
+    draft: bool = False
+    prerelease: bool = False
+
+
+class BannerSvgRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=39)
+    display_name: str = ""
+    subtitle: str = "SYSTEMS & EDGE COMPUTE  •  LOCAL-FIRST  •  FULL-STACK"
+    pills: list[str] = Field(default_factory=lambda: ["PYTHON · TS", "FASTAPI · REACT", "MCP · GIT", "PLAYWRIGHT"])
+    accent: str = "#22D3EE"
+    secondary: str = "#6366F1"
+    status_text: str = "SYSTEMS ONLINE"
+    animated: bool = True
+
+
+class BannerSvgResponse(BaseModel):
+    svg: str
+
+
+class GitBranchPreviewRequest(BaseModel):
+    repo_path: str = Field(..., min_length=1)
+    branch: str = Field(..., min_length=1)
+    create: bool = False
+
+
+class GitRemotePreviewRequest(BaseModel):
+    repo_path: str = Field(..., min_length=1)
+    name: str = Field(default="origin", min_length=1)
+    url: str = Field(..., min_length=1)
+
+
+class GitFileDiffRequest(BaseModel):
+    repo_path: str = Field(..., min_length=1)
+    path: str = Field(..., min_length=1)
+
+
+class GitCommitDiffRequest(BaseModel):
+    repo_path: str = Field(..., min_length=1)
+    sha: str = Field(..., min_length=4, max_length=40)
+
+
+class GitStashPreviewRequest(BaseModel):
+    repo_path: str = Field(..., min_length=1)
+    action: Literal["push", "pop"] = "push"
+    message: Optional[str] = None
+
+
+class CaptureMatrixRequest(BaseModel):
+    url: str = Field(..., min_length=1)
+    viewports: list[ViewportName] = Field(default_factory=lambda: ["desktop", "mobile"])
+    color_schemes: list[ColorSchemeName] = Field(default_factory=lambda: ["dark", "light"])
+    full_page: bool = True
+    selector: Optional[str] = None
+    wait_until: WaitUntilName = "networkidle"
+    settle_ms: int = Field(default=500, ge=0, le=10000)

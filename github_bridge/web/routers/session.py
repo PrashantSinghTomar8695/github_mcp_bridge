@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import sys
 from pathlib import Path
 
 from fastapi import APIRouter, Depends
@@ -10,6 +12,7 @@ from github_bridge.core.config import PublicConfigSnapshot
 from github_bridge.web.deps import get_container, get_csrf_token, get_request_id
 from github_bridge.web.schemas import (
     HealthResponse,
+    McpConfigSnippetResponse,
     SessionBootstrapResponse,
     SettingsUpdateRequest,
 )
@@ -20,25 +23,16 @@ router = APIRouter(tags=["session"])
 
 
 def _check_playwright_installed() -> bool:
-    try:
-        from playwright.sync_api import sync_playwright
-
-        # Fast check via Playwright browser cache directory without spawning driver when possible
-        ms_pw = Path(os.getenv("PLAYWRIGHT_BROWSERS_PATH", "")) if os.getenv("PLAYWRIGHT_BROWSERS_PATH") else None
-        if ms_pw and ms_pw.exists():
-            return any(ms_pw.glob("chromium*"))
-        local_app = os.getenv("LOCALAPPDATA")
-        if local_app:
-            candidate = Path(local_app) / "ms-playwright"
-            if candidate.exists() and any(candidate.glob("chromium*")):
-                return True
-        home_cache = Path.home() / ".cache" / "ms-playwright"
-        if home_cache.exists() and any(home_cache.glob("chromium*")):
-            return True
-        _ = sync_playwright
-        return False
-    except Exception:
-        return False
+    candidates: list[Path] = []
+    if env_path := os.getenv("PLAYWRIGHT_BROWSERS_PATH"):
+        candidates.append(Path(env_path))
+    if local_app := os.getenv("LOCALAPPDATA"):
+        candidates.append(Path(local_app) / "ms-playwright")
+    candidates.extend([
+        Path.home() / ".cache" / "ms-playwright",
+        Path.home() / "Library" / "Caches" / "ms-playwright",
+    ])
+    return any(c.exists() and any(c.glob("chromium*")) for c in candidates)
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -77,6 +71,10 @@ async def update_settings(
         session_github_token=body.session_github_token,
         clear_session_token=body.clear_session_token,
     )
+    persisted = False
+    if body.persist_to_env:
+        container.config.save_to_dotenv()
+        persisted = True
     changed_keys = [
         key
         for key, val in {
@@ -85,6 +83,7 @@ async def update_settings(
             "context_max_files": body.context_max_files is not None,
             "session_github_token": bool(body.session_github_token),
             "clear_session_token": body.clear_session_token,
+            "persist_to_env": persisted,
         }.items()
         if val
     ]
@@ -93,9 +92,37 @@ async def update_settings(
         action="settings.update",
         phase="execute",
         status="success",
-        target="runtime-config",
+        target=".env" if persisted else "runtime-config",
         summary=f"Updated runtime settings: {', '.join(changed_keys) or 'none'}",
         details={"changed_keys": changed_keys, "token_source": snapshot.token_status.source},
         request_id=request_id,
     )
     return snapshot
+
+
+@router.get("/session/mcp-config", response_model=McpConfigSnippetResponse)
+async def get_mcp_config_snippet(
+    container: BridgeContainer = Depends(get_container),
+) -> McpConfigSnippetResponse:
+    python_path = str(Path(sys.executable).resolve()).replace("\\", "/")
+    cwd = str(Path.cwd().resolve()).replace("\\", "/")
+    env_block: dict[str, str] = {
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}",
+        "GITHUB_DEFAULT_REPO": container.config.github_default_repo or "owner/repository",
+    }
+    if container.config.allowed_repo_roots_raw:
+        env_block["ALLOWED_REPO_ROOTS"] = ";".join(container.config.allowed_repo_roots_raw)
+    payload = {
+        "mcpServers": {
+            "github-bridge": {
+                "command": python_path,
+                "args": ["-m", "github_bridge.server"],
+                "env": env_block,
+            }
+        }
+    }
+    return McpConfigSnippetResponse(
+        python_path=python_path,
+        cwd=cwd,
+        snippet_json=json.dumps(payload, indent=2),
+    )

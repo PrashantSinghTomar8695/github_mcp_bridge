@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Optional
 
 from github_bridge.core.config import RuntimeConfigState
@@ -68,3 +69,32 @@ class ScreenshotService:
             selector=selector,
             http_status=http_status,
         )
+
+    async def capture_matrix(
+        self,
+        *,
+        url: str,
+        viewports: list[str],
+        color_schemes: list[str],
+        full_page: bool = True,
+        selector: Optional[str] = None,
+        wait_until: str = "networkidle",
+        settle_ms: int = 500,
+    ) -> list[ScreenshotResult]:
+        if not viewports or not color_schemes:
+            raise ValidationError("Select at least one viewport and one color scheme.")
+        combos = [(vp, cs) for vp in viewports for cs in color_schemes][:6]
+        tasks = [
+            self.capture(
+                url=url,
+                viewport=vp,
+                color_scheme=cs,
+                full_page=full_page,
+                selector=selector,
+                wait_until=wait_until,
+                settle_ms=settle_ms,
+                enforce_containment=True,
+            )
+            for vp, cs in combos
+        ]
+        return list(await asyncio.gather(*tasks))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import socket
 import subprocess
 import threading
@@ -9,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 from github_bridge.core.config import BridgeSettings, RuntimeConfigState
 from github_bridge.core.container import build_container
@@ -91,8 +92,9 @@ async def test_live_web_console_e2e_smoke(tmp_path: Path) -> None:
                 await page.get_by_role("link", name="Profile & README").click()
                 await page.get_by_placeholder("your-login").fill("octo-e2e")
                 await page.get_by_role("button", name="Generate Preset Markdown").click()
-                editor_val = await page.locator("textarea").first.input_value()
-                assert "OPERATOR PROFILE" in editor_val
+                await expect(page.locator("textarea").first).to_have_value(
+                    re.compile("OPERATOR PROFILE")
+                )
 
                 # Toggle light/dark theme
                 assert "dark" in (await page.locator("html").get_attribute("class") or "")

@@ -124,13 +124,13 @@ async def test_github_profile_and_readme_two_phase_flows(tmp_path: Path) -> None
         )
     )
     old_readme_b64 = base64.b64encode(b"# Old\n").decode("ascii")
-    respx.get("https://api.github.com/repos/octo/octo/contents/README.md").mock(
+    get_readme_route = respx.get("https://api.github.com/repos/octo/octo/contents/README.md").mock(
         return_value=httpx.Response(200, json={"type": "file", "content": old_readme_b64, "sha": "sha111"})
     )
     respx.get("https://api.github.com/repos/octo/octo").mock(
         return_value=httpx.Response(200, json={"default_branch": "main"})
     )
-    respx.put("https://api.github.com/repos/octo/octo/contents/README.md").mock(
+    put_readme_route = respx.put("https://api.github.com/repos/octo/octo/contents/README.md").mock(
         return_value=httpx.Response(
             200,
             json={"commit": {"sha": "abc999def", "html_url": "https://github.com/octo/octo/commit/abc999def"}},
@@ -205,6 +205,9 @@ async def test_github_profile_and_readme_two_phase_flows(tmp_path: Path) -> None
         )
         assert r_exec.status_code == 200
         assert r_exec.json()["commit_sha"] == "abc999def"
+        # Execute must use the previewed base_sha without re-fetching latest remote sha (TOCTOU guard)
+        assert get_readme_route.call_count == 1
+        assert '"sha":"sha111"' in put_readme_route.calls[0].request.content.decode("utf-8").replace(" ", "")
 
         # Audit log captured events
         audit = await client.get("/api/v1/audit")

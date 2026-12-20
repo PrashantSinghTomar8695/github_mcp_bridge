@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Literal, Optional
@@ -176,3 +177,35 @@ class RuntimeConfigState:
             elif session_github_token is not None and session_github_token.strip():
                 self._token_override = session_github_token.strip()
         return self.snapshot()
+
+    def save_to_dotenv(self, env_path: Optional[Path] = None) -> Path:
+        """Persist current runtime settings into local .env (POSIX mode 0600)."""
+        target = (env_path or (Path.cwd() / ".env")).resolve()
+        with self._lock:
+            updates = {
+                "GITHUB_TOKEN": self.github_token,
+                "GITHUB_DEFAULT_REPO": self.github_default_repo,
+                "ALLOWED_REPO_ROOTS": ";".join(self.allowed_repo_roots_raw),
+                "CONTEXT_MAX_FILES": str(self.context_max_files),
+            }
+        existing_lines = target.read_text(encoding="utf-8").splitlines() if target.is_file() else []
+        seen: set[str] = set()
+        new_lines: list[str] = []
+        for line in existing_lines:
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                key = stripped.split("=", 1)[0].strip()
+                if key in updates:
+                    new_lines.append(f"{key}={updates[key]}")
+                    seen.add(key)
+                    continue
+            new_lines.append(line)
+        for key, val in updates.items():
+            if key not in seen:
+                new_lines.append(f"{key}={val}")
+        target.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        try:
+            os.chmod(target, 0o600)
+        except OSError:
+            pass
+        return target

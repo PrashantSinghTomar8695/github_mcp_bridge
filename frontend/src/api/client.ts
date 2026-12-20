@@ -57,9 +57,9 @@ export async function bootstrapSession(force = false): Promise<SessionBootstrapR
   })();
   try {
     return await bootstrapPromise;
-  } catch (err) {
+  } finally {
+    // Only deduplicate concurrent in-flight requests so React Query invalidation fetches fresh settings.
     bootstrapPromise = null;
-    throw err;
   }
 }
 
@@ -143,6 +143,7 @@ export async function updateRuntimeSettings(payload: {
   context_max_files?: number;
   session_github_token?: string;
   clear_session_token?: boolean;
+  persist_to_env?: boolean;
 }): Promise<PublicConfigSnapshot> {
   return apiRequest<PublicConfigSnapshot>("/settings", {
     method: "PATCH",

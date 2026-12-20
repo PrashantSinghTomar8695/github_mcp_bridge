@@ -1,13 +1,15 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   Camera,
+  Command,
   FileCode2,
   GitBranch,
   LayoutDashboard,
   Moon,
+  Rocket,
   Settings,
   Sun,
   Terminal,
@@ -17,11 +19,13 @@ import type { AuthStatusResult } from "../../api/types";
 import { useConsole } from "../../context/ConsoleContext";
 import { StatusBadge } from "../common/StatusBadge";
 import { SettingsDrawer } from "../settings/SettingsDrawer";
+import { CommandPalette } from "./CommandPalette";
 import { RepoQuickSwitcher } from "./RepoQuickSwitcher";
 
 const NAV_ITEMS = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/profile", label: "Profile & README", icon: FileCode2 },
+  { to: "/github-ops", label: "GitHub Ops", icon: Rocket },
   { to: "/git", label: "Safe Git Workbench", icon: GitBranch },
   { to: "/screenshots", label: "Playwright Studio", icon: Camera },
   { to: "/audit", label: "Activity & Audit", icon: Activity },
@@ -29,6 +33,18 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme, setSettingsOpen } = useConsole();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const { data: session } = useQuery({
     queryKey: ["session-bootstrap"],
@@ -116,6 +132,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="font-mono-code inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-cyan-500/40 hover:text-[var(--text-primary)]"
+              title="Open Command Palette (Ctrl+K)"
+            >
+              <Command className="h-3 w-3" />
+              <span>Ctrl+K</span>
+            </button>
             {auth?.login ? (
               <StatusBadge variant="emerald">@{auth.login}</StatusBadge>
             ) : (
@@ -142,6 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <SettingsDrawer />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }
